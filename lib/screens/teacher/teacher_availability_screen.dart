@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app_colors.dart';
+import '../../services/teacher_availability_service.dart';
 
 class TeacherAvailabilityScreen extends StatefulWidget {
   const TeacherAvailabilityScreen({super.key});
@@ -21,7 +21,6 @@ class _TeacherAvailabilityScreenState extends State<TeacherAvailabilityScreen> {
     'Saturday',
     'Sunday',
   ];
-
   Set<String> selectedDays = {
     'Monday',
     'Tuesday',
@@ -29,12 +28,10 @@ class _TeacherAvailabilityScreenState extends State<TeacherAvailabilityScreen> {
     'Thursday',
     'Friday',
   };
-
   TimeOfDay startTime = const TimeOfDay(hour: 9, minute: 0);
   TimeOfDay endTime = const TimeOfDay(hour: 15, minute: 0);
-
-  SharedPreferences? preferences;
   bool isLoading = true;
+  bool isSaving = false;
 
   @override
   void initState() {
@@ -44,84 +41,57 @@ class _TeacherAvailabilityScreenState extends State<TeacherAvailabilityScreen> {
 
   Future<void> loadAvailability() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-
-      final savedDays = prefs.getStringList('teacher_available_days');
-      final savedStart = prefs.getInt('teacher_start_time');
-      final savedEnd = prefs.getInt('teacher_end_time');
-
+      final saved = await TeacherAvailabilityService.getMyAvailability();
       if (!mounted) return;
-
-      setState(() {
-        preferences = prefs;
-
-        if (savedDays != null) {
-          selectedDays = savedDays.toSet();
-        }
-
-        if (savedStart != null) {
-          startTime = TimeOfDay(
-            hour: savedStart ~/ 60,
-            minute: savedStart % 60,
-          );
-        }
-
-        if (savedEnd != null) {
-          endTime = TimeOfDay(hour: savedEnd ~/ 60, minute: savedEnd % 60);
-        }
-
-        isLoading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-
-      setState(() {
-        isLoading = false;
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not load availability: $e')),
-      );
+      if (saved != null) {
+        final days = saved['days'];
+        final start = saved['startMinutes'];
+        final end = saved['endMinutes'];
+        setState(() {
+          if (days is List)
+            selectedDays = days.map((e) => e.toString()).toSet();
+          if (start is int)
+            startTime = TimeOfDay(hour: start ~/ 60, minute: start % 60);
+          if (end is int)
+            endTime = TimeOfDay(hour: end ~/ 60, minute: end % 60);
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not load availability: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => isLoading = false);
     }
   }
 
   Future<void> selectTime(bool isStartTime) async {
-    final pickedTime = await showTimePicker(
+    final picked = await showTimePicker(
       context: context,
       initialTime: isStartTime ? startTime : endTime,
     );
-
-    if (pickedTime != null) {
+    if (picked != null) {
       setState(() {
         if (isStartTime) {
-          startTime = pickedTime;
+          startTime = picked;
         } else {
-          endTime = pickedTime;
+          endTime = picked;
         }
       });
     }
   }
 
   Future<void> saveAvailability() async {
-    if (preferences == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Storage is not ready. Please try again.'),
-        ),
-      );
-      return;
-    }
-
     if (selectedDays.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Please select at least one day.')),
       );
       return;
     }
-
     final startMinutes = startTime.hour * 60 + startTime.minute;
     final endMinutes = endTime.hour * 60 + endTime.minute;
-
     if (endMinutes <= startMinutes) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -131,29 +101,26 @@ class _TeacherAvailabilityScreenState extends State<TeacherAvailabilityScreen> {
       return;
     }
 
+    setState(() => isSaving = true);
     try {
-      await preferences!.setStringList(
-        'teacher_available_days',
-        weekdays.where((day) => selectedDays.contains(day)).toList(),
+      await TeacherAvailabilityService.saveAvailability(
+        days: weekdays.where(selectedDays.contains).toList(),
+        startMinutes: startMinutes,
+        endMinutes: endMinutes,
       );
-
-      await preferences!.setInt('teacher_start_time', startMinutes);
-
-      await preferences!.setInt('teacher_end_time', endMinutes);
-
       if (!mounted) return;
-
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Availability saved successfully!')),
+        const SnackBar(content: Text('Availability saved to the cloud.')),
       );
-
       Navigator.pop(context);
-    } catch (e) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not save availability: $e')),
-      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save availability: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => isSaving = false);
     }
   }
 
@@ -195,26 +162,22 @@ class _TeacherAvailabilityScreenState extends State<TeacherAvailabilityScreen> {
                     ),
                   ),
                   const SizedBox(height: 14),
-
-                  ...weekdays.map((day) {
-                    return CheckboxListTile(
+                  ...weekdays.map(
+                    (day) => CheckboxListTile(
                       title: Text(day),
                       value: selectedDays.contains(day),
                       activeColor: navy,
                       contentPadding: EdgeInsets.zero,
                       controlAffinity: ListTileControlAffinity.leading,
-                      onChanged: (value) {
-                        setState(() {
-                          if (value == true) {
-                            selectedDays.add(day);
-                          } else {
-                            selectedDays.remove(day);
-                          }
-                        });
-                      },
-                    );
-                  }),
-
+                      onChanged: (value) => setState(() {
+                        if (value == true) {
+                          selectedDays.add(day);
+                        } else {
+                          selectedDays.remove(day);
+                        }
+                      }),
+                    ),
+                  ),
                   const SizedBox(height: 24),
                   const Text(
                     'Meeting Hours',
@@ -225,7 +188,6 @@ class _TeacherAvailabilityScreenState extends State<TeacherAvailabilityScreen> {
                     ),
                   ),
                   const SizedBox(height: 14),
-
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.access_time, color: navy),
@@ -234,9 +196,7 @@ class _TeacherAvailabilityScreenState extends State<TeacherAvailabilityScreen> {
                     trailing: const Icon(Icons.edit, color: navy),
                     onTap: () => selectTime(true),
                   ),
-
                   const Divider(),
-
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.access_time_filled, color: navy),
@@ -245,15 +205,15 @@ class _TeacherAvailabilityScreenState extends State<TeacherAvailabilityScreen> {
                     trailing: const Icon(Icons.edit, color: navy),
                     onTap: () => selectTime(false),
                   ),
-
                   const SizedBox(height: 24),
-
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
-                      onPressed: saveAvailability,
+                      onPressed: isSaving ? null : saveAvailability,
                       icon: const Icon(Icons.save),
-                      label: const Text('Save Availability'),
+                      label: isSaving
+                          ? const Text('Saving...')
+                          : const Text('Save Availability'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: navy,
                         foregroundColor: Colors.white,

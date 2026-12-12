@@ -2,15 +2,21 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app_colors.dart';
 import '../../services/lab_request_service.dart';
+import '../../services/logout_service.dart';
 import 'hod_lab_requests_screen.dart';
 import '../shared/resources_screen.dart';
 import 'hod_ratings_screen.dart';
 import 'hod_engagement_screen.dart';
+import 'teacher_account_management_screen.dart';
 import '../shared/user_profile_screen.dart';
 import '../../widgets/profile_avatar.dart';
 
 class HodDashboardScreen extends StatefulWidget {
-  const HodDashboardScreen({super.key});
+  final String displayName;
+  const HodDashboardScreen({
+    super.key,
+    this.displayName = 'Head of Department',
+  });
 
   @override
   State<HodDashboardScreen> createState() => _HodDashboardScreenState();
@@ -72,13 +78,18 @@ class _HodDashboardScreenState extends State<HodDashboardScreen> {
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => const UserProfileScreen(
+                builder: (_) => UserProfileScreen(
                   role: 'HOD',
-                  displayName: 'Head of Department',
+                  displayName: widget.displayName,
                 ),
               ),
             ),
             icon: const ProfileAvatar(role: 'hod', radius: 16),
+          ),
+          IconButton(
+            tooltip: 'Log out',
+            onPressed: () => confirmLogout(context),
+            icon: const Icon(Icons.logout),
           ),
           const SizedBox(width: 8),
         ],
@@ -94,11 +105,11 @@ class _HodDashboardScreenState extends State<HodDashboardScreen> {
                 color: navy,
                 borderRadius: BorderRadius.circular(22),
               ),
-              child: const Column(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Welcome, HOD',
+                    'Welcome, ${widget.displayName}',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 23,
@@ -192,6 +203,19 @@ class _HodDashboardScreenState extends State<HodDashboardScreen> {
               title: 'Lab Requests',
               subtitle: 'Review, approve, or reject student requests',
               onTap: _openLabRequests,
+            ),
+            const SizedBox(height: 10),
+            _FeatureTile(
+              icon: Icons.manage_accounts_outlined,
+              title: 'Teacher Accounts',
+              subtitle:
+                  'Create, view, disable, and reactivate teacher accounts',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const TeacherAccountManagementScreen(),
+                ),
+              ),
             ),
             const SizedBox(height: 10),
             _FeatureTile(
@@ -307,14 +331,12 @@ class _FeatureTile extends StatelessWidget {
   final String title;
   final String subtitle;
   final VoidCallback? onTap;
-  final bool comingSoon;
 
   const _FeatureTile({
     required this.icon,
     required this.title,
     required this.subtitle,
     this.onTap,
-    this.comingSoon = false,
   });
 
   @override
@@ -361,17 +383,7 @@ class _FeatureTile extends StatelessWidget {
                   ],
                 ),
               ),
-              if (comingSoon)
-                const Text(
-                  'Soon',
-                  style: TextStyle(
-                    color: Colors.black45,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                )
-              else
-                const Icon(Icons.chevron_right, color: Colors.black45),
+              const Icon(Icons.chevron_right, color: Colors.black45),
             ],
           ),
         ),

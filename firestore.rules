@@ -1,0 +1,269 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function myUserPath() {
+      return /databases/$(database)/documents/Users/$(request.auth.uid);
+    }
+
+    function hasProfile() {
+      return signedIn() && exists(myUserPath());
+    }
+
+    function activeUser() {
+      return hasProfile()
+        && get(myUserPath()).data.get('status', 'active') == 'active';
+    }
+
+    function myRole() {
+      return get(myUserPath()).data.get('role', '');
+    }
+
+    function isStudent() {
+      return activeUser() && myRole() == 'student';
+    }
+
+    function isTeacher() {
+      return activeUser() && myRole() == 'teacher';
+    }
+
+    function isHod() {
+      return activeUser() && myRole() == 'hod';
+    }
+
+    function validText(value, maxLength) {
+      return value is string && value.size() > 0 && value.size() <= maxLength;
+    }
+
+    function validOptionalText(value, maxLength) {
+      return value is string && value.size() <= maxLength;
+    }
+
+    function activeTeacher(teacherId) {
+      let teacherPath = /databases/$(database)/documents/Users/$(teacherId);
+      return exists(teacherPath)
+        && get(teacherPath).data.get('role', '') == 'teacher'
+        && get(teacherPath).data.get('status', 'active') == 'active';
+    }
+
+    // User profiles. Public registration can only create a Student profile
+    // whose UID and email match the authenticated Firebase Auth account.
+    // Teacher accounts are created by the trusted Admin SDK Cloud Function.
+    // The first HOD is bootstrapped manually by the project owner in Console.
+    match /Users/{userId} {
+      allow get: if activeUser() && (
+        request.auth.uid == userId
+        || isHod()
+        || (
+          resource.data.get('role', '') == 'teacher'
+          && resource.data.get('status', 'active') == 'active'
+        )
+      );
+
+      // Students/teachers need an active teacher directory. The HOD can also
+      // list disabled teachers for account reactivation.
+      allow list: if activeUser() && (
+        isHod()
+        || (
+          resource.data.get('role', '') == 'teacher'
+          && resource.data.get('status', 'active') == 'active'
+        )
+      );
+
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly([
+          'uid', 'name', 'email', 'department', 'rollNumber',
+          'role', 'status', 'createdAt'
+        ])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.role == 'student'
+        && request.resource.data.status == 'active'
+        && request.resource.data.email == request.auth.token.email
+        && validText(request.resource.data.name, 100)
+        && validText(request.resource.data.department, 100)
+        && request.resource.data.createdAt is timestamp;
+
+      allow update: if activeUser()
+        && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'department', 'rollNumber', 'phone', 'updatedAt'
+        ])
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.email == resource.data.email
+        && validText(request.resource.data.name, 100)
+        && validText(request.resource.data.department, 100)
+        && (!('rollNumber' in request.resource.data)
+          || validOptionalText(request.resource.data.rollNumber, 40))
+        && (!('phone' in request.resource.data)
+          || validOptionalText(request.resource.data.phone, 30));
+
+      allow delete: if false;
+    }
+
+    // Shared university equipment. Only the HOD can manage resources.
+    match /Resources/{resourceId} {
+      allow read: if activeUser();
+      allow create: if isHod()
+        && request.resource.data.keys().hasOnly([
+          'name', 'category', 'location', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && validText(request.resource.data.name, 120)
+        && validText(request.resource.data.category, 100)
+        && validText(request.resource.data.location, 150)
+        && validOptionalText(request.resource.data.get('notes', ''), 500)
+        && request.resource.data.status in ['Available', 'In Use', 'Maintenance'];
+      allow update: if isHod()
+        && request.resource.data.keys().hasOnly([
+          'name', 'category', 'location', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && validText(request.resource.data.name, 120)
+        && validText(request.resource.data.category, 100)
+        && validText(request.resource.data.location, 150)
+        && validOptionalText(request.resource.data.get('notes', ''), 500)
+        && request.resource.data.status in ['Available', 'In Use', 'Maintenance'];
+      allow delete: if isHod();
+    }
+
+    // Students submit their own requests; the HOD reviews request status.
+    match /LabRequests/{requestId} {
+      allow create: if isStudent()
+        && request.resource.data.keys().hasOnly([
+          'studentId', 'student', 'studentEmail', 'lab', 'date', 'timeSlot',
+          'course', 'purpose', 'status', 'createdAt'
+        ])
+        && request.resource.data.studentId == request.auth.uid
+        && request.resource.data.student == get(myUserPath()).data.name
+        && request.resource.data.studentEmail == request.auth.token.email
+        && request.resource.data.status == 'Pending'
+        && validText(request.resource.data.lab, 120)
+        && validText(request.resource.data.date, 40)
+        && validText(request.resource.data.timeSlot, 60)
+        && validText(request.resource.data.course, 120)
+        && validText(request.resource.data.purpose, 300)
+        && request.resource.data.createdAt is timestamp;
+
+      allow get, list: if activeUser() && (
+        isHod()
+        || (isStudent() && resource.data.studentId == request.auth.uid)
+      );
+
+      allow update: if isHod()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'reviewedBy', 'reviewedAt'
+        ])
+        && resource.data.status == 'Pending'
+        && request.resource.data.status in ['Approved', 'Rejected']
+        && request.resource.data.reviewedBy == request.auth.uid
+        && request.resource.data.reviewedAt is timestamp;
+
+      allow delete: if false;
+    }
+
+    // Students create meeting requests; only the assigned teacher or HOD can
+    // change their status. A request must reference a real active teacher.
+    match /Meetings/{meetingId} {
+      allow create: if isStudent()
+        && request.resource.data.keys().hasOnly([
+          'studentId', 'student', 'teacherId', 'teacher', 'date', 'time',
+          'purpose', 'status', 'createdAt'
+        ])
+        && request.resource.data.studentId == request.auth.uid
+        && request.resource.data.student == get(myUserPath()).data.name
+        && request.resource.data.teacherId is string
+        && activeTeacher(request.resource.data.teacherId)
+        && request.resource.data.teacher == get(
+          /databases/$(database)/documents/Users/$(request.resource.data.teacherId)
+        ).data.name
+        && request.resource.data.status == 'Pending'
+        && validText(request.resource.data.date, 40)
+        && validText(request.resource.data.time, 40)
+        && validText(request.resource.data.purpose, 500)
+        && request.resource.data.createdAt is timestamp;
+
+      allow get, list: if activeUser() && (
+        isHod()
+        || (isStudent() && resource.data.studentId == request.auth.uid)
+        || (isTeacher() && resource.data.teacherId == request.auth.uid)
+      );
+
+      allow update: if activeUser()
+        && (isHod() || (isTeacher() && resource.data.teacherId == request.auth.uid))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'updatedBy', 'updatedAt'
+        ])
+        && (
+          (resource.data.status == 'Pending'
+            && request.resource.data.status in ['Upcoming', 'Rejected'])
+          || (resource.data.status == 'Upcoming'
+            && request.resource.data.status == 'Completed')
+        )
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt is timestamp;
+
+      allow delete: if false;
+    }
+
+    // Feedback is visible to the HOD, the relevant teacher and its author.
+    // Anonymous mode hides the student's display name, but the UID is retained
+    // for moderation and is not a promise of anonymity from privileged admins.
+    match /Feedback/{feedbackId} {
+      allow create: if isStudent()
+        && request.resource.data.keys().hasOnly([
+          'studentId', 'student', 'anonymous', 'teacherId', 'teacher',
+          'course', 'rating', 'comments', 'createdAt'
+        ])
+        && request.resource.data.studentId == request.auth.uid
+        && request.resource.data.anonymous is bool
+        && request.resource.data.student == (
+          request.resource.data.anonymous
+            ? 'Anonymous'
+            : get(myUserPath()).data.name
+        )
+        && request.resource.data.teacherId is string
+        && activeTeacher(request.resource.data.teacherId)
+        && request.resource.data.teacher == get(
+          /databases/$(database)/documents/Users/$(request.resource.data.teacherId)
+        ).data.name
+        && validText(request.resource.data.course, 120)
+        && request.resource.data.rating is int
+        && request.resource.data.rating >= 1
+        && request.resource.data.rating <= 5
+        && validOptionalText(request.resource.data.comments, 1000)
+        && request.resource.data.createdAt is timestamp;
+
+      allow get, list: if activeUser() && (
+        isHod()
+        || (isTeacher() && resource.data.teacherId == request.auth.uid)
+        || (isStudent() && resource.data.studentId == request.auth.uid)
+      );
+
+      allow update, delete: if false;
+    }
+
+    // Teachers own their availability document; all active users can read it.
+    match /TeacherAvailability/{teacherId} {
+      allow read: if activeUser();
+      allow create, update: if isTeacher()
+        && request.auth.uid == teacherId
+        && request.resource.data.keys().hasOnly([
+          'teacherId', 'days', 'startMinutes', 'endMinutes', 'updatedAt'
+        ])
+        && request.resource.data.teacherId == request.auth.uid
+        && request.resource.data.days is list
+        && request.resource.data.days.size() > 0
+        && request.resource.data.days.size() <= 7
+        && request.resource.data.startMinutes is int
+        && request.resource.data.endMinutes is int
+        && request.resource.data.startMinutes >= 0
+        && request.resource.data.endMinutes <= 1440
+        && request.resource.data.endMinutes > request.resource.data.startMinutes
+        && request.resource.data.updatedAt is timestamp;
+      allow delete: if false;
+    }
+  }
+}

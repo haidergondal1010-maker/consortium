@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app_colors.dart';
+import '../../services/user_profile_service.dart';
 import '../../widgets/profile_avatar.dart';
 
 class UserProfileScreen extends StatefulWidget {
@@ -20,10 +20,10 @@ class UserProfileScreen extends StatefulWidget {
 class _UserProfileScreenState extends State<UserProfileScreen> {
   final _formKey = GlobalKey<FormState>();
   late final _name = TextEditingController(text: widget.displayName);
-  final _department = TextEditingController(text: 'Computer Science');
+  final _department = TextEditingController();
   final _email = TextEditingController();
   bool _loading = true;
-  String get _prefix => 'consortium_profile_${widget.role.toLowerCase()}_';
+  bool _saving = false;
 
   @override
   void initState() {
@@ -32,28 +32,71 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
   }
 
   Future<void> _load() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() {
-      _name.text = prefs.getString('${_prefix}name') ?? widget.displayName;
-      _department.text =
-          prefs.getString('${_prefix}department') ?? 'Computer Science';
-      _email.text = prefs.getString('${_prefix}email') ?? '';
-      _loading = false;
-    });
+    try {
+      final profile = await UserProfileService.getMyProfile();
+      if (!mounted) return;
+      setState(() {
+        _name.text = (profile['name'] ?? widget.displayName).toString();
+        _department.text = (profile['department'] ?? '').toString();
+        _email.text = (profile['email'] ?? '').toString();
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not load profile: $error')));
+    }
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('${_prefix}name', _name.text.trim());
-    await prefs.setString('${_prefix}department', _department.text.trim());
-    await prefs.setString('${_prefix}email', _email.text.trim());
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Profile details saved on this device.')),
-    );
+    if (!_formKey.currentState!.validate() || _saving) return;
+    setState(() => _saving = true);
+    try {
+      await UserProfileService.updateMyProfile(
+        name: _name.text,
+        department: _department.text,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profile saved to the cloud.')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save profile: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
+
+  Widget _field(
+    String label,
+    TextEditingController controller,
+    IconData icon, {
+    bool readOnly = false,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: TextFormField(
+      controller: controller,
+      readOnly: readOnly,
+      validator: (value) =>
+          value == null || value.trim().isEmpty ? 'Please enter $label' : null,
+      decoration: InputDecoration(
+        labelText: label,
+        prefixIcon: Icon(icon),
+        filled: true,
+        fillColor: readOnly ? const Color(0xFFF0F2F5) : Colors.white,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide.none,
+        ),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -99,14 +142,6 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                             '${widget.role} Account',
                             style: const TextStyle(color: Color(0xFFDCE5F3)),
                           ),
-                          const SizedBox(height: 8),
-                          const Text(
-                            'Tap the camera icon to change your picture',
-                            style: TextStyle(
-                              color: Color(0xFFDCE5F3),
-                              fontSize: 12,
-                            ),
-                          ),
                         ],
                       ),
                     ),
@@ -117,21 +152,30 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                       'Email address',
                       _email,
                       Icons.email_outlined,
-                      email: true,
+                      readOnly: true,
                     ),
                     SizedBox(
                       width: double.infinity,
                       height: 50,
                       child: FilledButton.icon(
-                        onPressed: _save,
+                        onPressed: _saving ? null : _save,
                         style: FilledButton.styleFrom(backgroundColor: navy),
                         icon: const Icon(Icons.save_outlined),
-                        label: const Text('Save Profile'),
+                        label: _saving
+                            ? const SizedBox(
+                                height: 18,
+                                width: 18,
+                                child: CircularProgressIndicator(
+                                  color: Colors.white,
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Text('Save Profile'),
                       ),
                     ),
                     const SizedBox(height: 14),
                     const Text(
-                      'Profile information and pictures are currently stored on this device. Firebase synchronization will be added in the database phase.',
+                      'Your profile details are synchronized with your Consortium account. Profile pictures remain stored on this device.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: Colors.blueGrey, fontSize: 12),
                     ),
@@ -141,38 +185,6 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
             ),
     );
   }
-
-  Widget _field(
-    String label,
-    TextEditingController controller,
-    IconData icon, {
-    bool email = false,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
-    child: TextFormField(
-      controller: controller,
-      keyboardType: email ? TextInputType.emailAddress : TextInputType.text,
-      validator: (value) {
-        if (value == null || value.trim().isEmpty) {
-          return 'Please enter $label';
-        }
-        if (email && (!value.contains('@') || !value.contains('.'))) {
-          return 'Enter a valid email';
-        }
-        return null;
-      },
-      decoration: InputDecoration(
-        labelText: label,
-        prefixIcon: Icon(icon),
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
-        ),
-      ),
-    ),
-  );
 
   @override
   void dispose() {

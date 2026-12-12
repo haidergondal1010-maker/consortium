@@ -2,10 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app_colors.dart';
 import '../../services/feedback_service.dart';
+import '../../services/user_profile_service.dart';
 
 class CourseFeedbackScreen extends StatefulWidget {
   final String studentName;
   const CourseFeedbackScreen({super.key, required this.studentName});
+
   @override
   State<CourseFeedbackScreen> createState() => _CourseFeedbackScreenState();
 }
@@ -13,40 +15,66 @@ class CourseFeedbackScreen extends StatefulWidget {
 class _CourseFeedbackScreenState extends State<CourseFeedbackScreen> {
   final _form = GlobalKey<FormState>();
   final _course = TextEditingController();
-  final _teacher = TextEditingController();
   final _comments = TextEditingController();
+  late Future<List<Map<String, dynamic>>> _teachersFuture;
+  String? _teacherId;
+  String? _teacherName;
   int _rating = 5;
   bool _anonymous = false;
   bool _saving = false;
 
-  Future<void> _submit() async {
-    if (!_form.currentState!.validate()) return;
-    setState(() => _saving = true);
-    await FeedbackService.addFeedback({
-      'student': _anonymous ? 'Anonymous' : widget.studentName,
-      'course': _course.text.trim(),
-      'teacher': _teacher.text.trim(),
-      'rating': _rating,
-      'comments': _comments.text.trim(),
-    });
-    if (!mounted) return;
-    setState(() => _saving = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Thank you! Your feedback has been submitted.'),
-      ),
-    );
-    _course.clear();
-    _teacher.clear();
-    _comments.clear();
-    setState(() => _rating = 5);
+  @override
+  void initState() {
+    super.initState();
+    _teachersFuture = UserProfileService.getTeachers();
   }
 
-  Widget _input(String label, TextEditingController controller) {
+  Future<void> _submit() async {
+    if (!_form.currentState!.validate() || _teacherId == null || _saving)
+      return;
+    setState(() => _saving = true);
+    try {
+      await FeedbackService.addFeedback({
+        'anonymous': _anonymous,
+        'teacherId': _teacherId,
+        'teacher': _teacherName,
+        'course': _course.text.trim(),
+        'rating': _rating,
+        'comments': _comments.text.trim(),
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Thank you! Your feedback has been submitted.'),
+        ),
+      );
+      _course.clear();
+      _comments.clear();
+      setState(() {
+        _rating = 5;
+        _anonymous = false;
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not submit feedback: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Widget _input(
+    String label,
+    TextEditingController controller, {
+    int? maxLength,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: TextFormField(
         controller: controller,
+        maxLength: maxLength,
         validator: (value) => value == null || value.trim().isEmpty
             ? 'Please enter $label'
             : null,
@@ -94,9 +122,57 @@ class _CourseFeedbackScreenState extends State<CourseFeedbackScreen> {
                 style: TextStyle(color: Colors.blueGrey),
               ),
               const SizedBox(height: 22),
-              _input('Course / Subject', _course),
-              _input('Instructor name', _teacher),
-              const SizedBox(height: 8),
+              _input('Course / Subject', _course, maxLength: 120),
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Instructor',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              FutureBuilder<List<Map<String, dynamic>>>(
+                future: _teachersFuture,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const LinearProgressIndicator();
+                  }
+                  final teachers = snapshot.data ?? [];
+                  if (teachers.isEmpty) {
+                    return const Text(
+                      'No active teacher accounts are available.',
+                    );
+                  }
+                  return DropdownButtonFormField<String>(
+                    initialValue: _teacherId,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.person_outline),
+                      hintText: 'Select instructor',
+                    ),
+                    items: teachers
+                        .map(
+                          (teacher) => DropdownMenuItem<String>(
+                            value: teacher['uid'].toString(),
+                            child: Text(
+                              teacher['name']?.toString() ?? 'Teacher',
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      final teacher = teachers.firstWhere(
+                        (item) => item['uid'].toString() == value,
+                      );
+                      setState(() {
+                        _teacherId = value;
+                        _teacherName = teacher['name']?.toString();
+                      });
+                    },
+                    validator: (value) =>
+                        value == null ? 'Select an instructor.' : null,
+                  );
+                },
+              ),
+              const SizedBox(height: 18),
               const Text(
                 'Overall rating',
                 style: TextStyle(color: navy, fontWeight: FontWeight.w600),
@@ -123,6 +199,7 @@ class _CourseFeedbackScreenState extends State<CourseFeedbackScreen> {
               TextFormField(
                 controller: _comments,
                 maxLines: 4,
+                maxLength: 1000,
                 decoration: InputDecoration(
                   labelText: 'Comments (optional)',
                   alignLabelWithHint: true,
@@ -156,7 +233,7 @@ class _CourseFeedbackScreenState extends State<CourseFeedbackScreen> {
               ),
               const SizedBox(height: 12),
               const Text(
-                'Prototype note: feedback is stored locally on this device.',
+                'Anonymous mode hides your displayed name from the teacher. Authorized administrators can still identify submissions for moderation.',
                 style: TextStyle(color: Colors.blueGrey, fontSize: 12),
               ),
             ],
@@ -169,7 +246,6 @@ class _CourseFeedbackScreenState extends State<CourseFeedbackScreen> {
   @override
   void dispose() {
     _course.dispose();
-    _teacher.dispose();
     _comments.dispose();
     super.dispose();
   }

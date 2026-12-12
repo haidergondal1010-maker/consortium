@@ -29,8 +29,8 @@ class _HodEngagementScreenState extends State<HodEngagementScreen> {
       'Pending meetings': meetings
           .where((item) => item['status'] == 'Pending')
           .length,
-      'Approved meetings': meetings
-          .where((item) => item['status'] == 'Approved')
+      'Upcoming meetings': meetings
+          .where((item) => item['status'] == 'Upcoming')
           .length,
       'Lab requests': labs.length,
       'Pending lab requests': labs
@@ -71,7 +71,7 @@ class _HodEngagementScreenState extends State<HodEngagementScreen> {
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'A snapshot of activity recorded in this app on this device.',
+                  'A live summary of department activity stored in Firestore.',
                   style: TextStyle(color: Colors.blueGrey),
                 ),
                 const SizedBox(height: 18),
@@ -105,7 +105,7 @@ class _HodEngagementScreenState extends State<HodEngagementScreen> {
                 ),
                 const SizedBox(height: 12),
                 const Text(
-                  'These figures are local prototype statistics, not live university-wide analytics.',
+                  'These figures are loaded from the shared Consortium cloud database.',
                   style: TextStyle(color: Colors.blueGrey, fontSize: 12),
                 ),
               ],

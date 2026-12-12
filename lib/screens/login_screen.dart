@@ -1,8 +1,9 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_colors.dart';
+import 'auth/student_registration_screen.dart';
 import 'student/student_dashboard.dart';
 import 'teacher/teacher_dashboard.dart';
 import 'hod/hod_dashboard_screen.dart';
@@ -18,82 +19,68 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-
   bool _hidePassword = true;
   bool _isLoading = false;
 
-  // Display messages to the user.
   void _showMessage(String message) {
     if (!mounted) return;
-
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
-  // Firebase login and role-based dashboard navigation.
   Future<void> _signIn() async {
     if (!_formKey.currentState!.validate() || _isLoading) return;
-
     setState(() => _isLoading = true);
 
     try {
-      // 1. Authenticate using Firebase Authentication.
       final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: _emailController.text.trim(),
         password: _passwordController.text,
       );
-
       final user = credential.user;
+      if (user == null)
+        throw StateError('Unable to identify the signed-in user.');
 
-      if (user == null) {
-        _showMessage('Unable to complete login. Please try again.');
-        return;
-      }
-
-      // 2. Retrieve the user's profile from the existing Firestore collection.
-      // The collection is named "Users" (capital U) in your Firebase project.
+      // Keep the existing Firebase collection name: capital U in `Users`.
       final profileSnapshot = await FirebaseFirestore.instance
           .collection('Users')
           .doc(user.uid)
           .get();
 
-      // 3. Check whether the user profile exists.
       if (!profileSnapshot.exists) {
         await FirebaseAuth.instance.signOut();
         _showMessage(
-          'Your account profile was not found. Please contact the administrator.',
+          'Your account profile was not found. Please contact the HOD.',
         );
         return;
       }
 
-      // 4. Retrieve the user's role from Firestore.
-      final profileData = profileSnapshot.data();
-      final role = profileData?['role'];
+      final profile = profileSnapshot.data()!;
+      if ((profile['status'] ?? 'active') != 'active') {
+        await FirebaseAuth.instance.signOut();
+        _showMessage('This account is disabled. Contact the HOD.');
+        return;
+      }
 
-      if (role is! String) {
+      final roleValue = profile['role'];
+      if (roleValue is! String) {
         await FirebaseAuth.instance.signOut();
         _showMessage('Your account role is not configured.');
         return;
       }
 
-      final normalizedRole = role.trim().toLowerCase();
-
-      // 5. Open the appropriate dashboard.
-      final Widget destination;
-
-      switch (normalizedRole) {
+      final name = (profile['name'] ?? user.displayName ?? 'User').toString();
+      late final Widget destination;
+      switch (roleValue.trim().toLowerCase()) {
         case 'student':
-          destination = const StudentDashboard();
+          destination = StudentDashboard(studentName: name);
           break;
-
         case 'teacher':
-          destination = const TeacherDashboard();
+          destination = TeacherDashboard(teacherName: name);
           break;
-
         case 'hod':
-          destination = const HodDashboardScreen();
+          destination = HodDashboardScreen(displayName: name);
           break;
-
         default:
           await FirebaseAuth.instance.signOut();
           _showMessage(
@@ -103,93 +90,64 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       if (!mounted) return;
-
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => destination),
       );
-    } on FirebaseAuthException catch (e) {
-      String message;
-
-      switch (e.code) {
-        case 'invalid-email':
-          message = 'Please enter a valid email address.';
-          break;
-
-        case 'invalid-credential':
-        case 'invalid-login-credentials':
-        case 'wrong-password':
-        case 'user-not-found':
-          message = 'Incorrect email or password.';
-          break;
-
-        case 'user-disabled':
-          message = 'This account has been disabled.';
-          break;
-
-        case 'too-many-requests':
-          message = 'Too many attempts. Please try again later.';
-          break;
-
-        case 'operation-not-allowed':
-          message = 'Email and Password sign-in is not enabled.';
-          break;
-
-        case 'network-request-failed':
-          message = 'Network error. Please check your internet connection.';
-          break;
-
-        default:
-          message = 'Login failed: ${e.message ?? e.code}';
-      }
-
+    } on FirebaseAuthException catch (error) {
+      final message = switch (error.code) {
+        'invalid-email' => 'Please enter a valid email address.',
+        'invalid-credential' ||
+        'invalid-login-credentials' ||
+        'wrong-password' ||
+        'user-not-found' => 'Incorrect email or password.',
+        'user-disabled' => 'This account has been disabled.',
+        'too-many-requests' => 'Too many attempts. Please try again later.',
+        'operation-not-allowed' => 'Email/password sign-in is not enabled.',
+        'network-request-failed' =>
+          'Check your internet connection and try again.',
+        _ => error.message ?? 'Login failed. Please try again.',
+      };
       _showMessage(message);
-    } on FirebaseException catch (e) {
-      // Sign out if the authenticated user's profile cannot be loaded.
-      try {
-        await FirebaseAuth.instance.signOut();
-      } catch (_) {
-        // Preserve the original Firestore error.
-      }
-
-      _showMessage('Could not load your profile: ${e.message ?? e.code}');
-    } catch (e) {
-      _showMessage('Something went wrong. Please try again.');
+    } on FirebaseException catch (error) {
+      await FirebaseAuth.instance.signOut();
+      _showMessage(
+        'Could not load your profile: ${error.message ?? error.code}',
+      );
+    } catch (error) {
+      _showMessage('Something went wrong: $error');
     } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _resetPassword() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty) {
+      _showMessage('Enter your email address first.');
+      return;
+    }
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      _showMessage(
+        'If an account exists, password reset instructions have been sent.',
+      );
+    } on FirebaseAuthException catch (error) {
+      if (error.code == 'invalid-email') {
+        _showMessage('Please enter a valid email address.');
+      } else {
+        _showMessage(
+          'Password reset could not be requested. Please try again.',
+        );
       }
     }
   }
 
-  // Firebase password reset.
-  Future<void> _resetPassword() async {
-    final email = _emailController.text.trim();
-
-    if (email.isEmpty) {
-      _showMessage('Please enter your email address first.');
-      return;
-    }
-
-    try {
-      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
-
-      _showMessage(
-        'If an account exists, password reset instructions have been sent.',
-      );
-    } on FirebaseAuthException catch (e) {
-      if (e.code == 'user-not-found') {
-        _showMessage(
-          'If an account exists, password reset instructions have been sent.',
-        );
-      } else if (e.code == 'invalid-email') {
-        _showMessage('Please enter a valid email address.');
-      } else {
-        _showMessage('Password reset failed: ${e.message ?? e.code}');
-      }
-    } catch (e) {
-      _showMessage('Unable to send reset email. Please try again.');
-    }
+  Future<void> _openRegistration() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const StudentRegistrationScreen()),
+    );
   }
 
   @override
@@ -259,14 +217,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         prefixIcon: Icon(Icons.mail_outline),
                       ),
                       validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
+                        if (value == null || value.trim().isEmpty)
                           return 'Please enter your email';
-                        }
-
-                        if (!value.contains('@') || !value.contains('.')) {
+                        if (!value.contains('@') || !value.contains('.'))
                           return 'Enter a valid email address';
-                        }
-
                         return null;
                       },
                     ),
@@ -288,20 +242,13 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ? Icons.visibility_outlined
                                 : Icons.visibility_off_outlined,
                           ),
-                          onPressed: () {
-                            setState(() {
-                              _hidePassword = !_hidePassword;
-                            });
-                          },
+                          onPressed: () =>
+                              setState(() => _hidePassword = !_hidePassword),
                         ),
                       ),
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'Please enter your password';
-                        }
-
-                        return null;
-                      },
+                      validator: (value) => value == null || value.isEmpty
+                          ? 'Please enter your password'
+                          : null,
                     ),
                     Align(
                       alignment: Alignment.centerRight,
@@ -339,9 +286,15 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 14),
+                    OutlinedButton.icon(
+                      onPressed: _isLoading ? null : _openRegistration,
+                      icon: const Icon(Icons.person_add_alt_1),
+                      label: const Text('Create student account'),
+                    ),
+                    const SizedBox(height: 16),
                     const Text(
-                      'Your account type will be identified automatically.',
+                      'Students can register here. Teacher and HOD accounts are provisioned by an authorized HOD.',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 12, color: Colors.blueGrey),
                     ),

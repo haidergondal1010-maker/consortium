@@ -1,83 +1,84 @@
-import 'dart:convert';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
-import 'package:shared_preferences/shared_preferences.dart';
+import 'user_profile_service.dart';
 
 class LabRequestService {
-  static const String storageKey = 'consortium_lab_requests';
+  static CollectionReference<Map<String, dynamic>> get _requests =>
+      FirebaseFirestore.instance.collection('LabRequests');
 
-  static Future<List<Map<String, dynamic>>> getRequests({
-    String? studentName,
-  }) async {
-    final preferences = await SharedPreferences.getInstance();
-    final savedData = preferences.getString(storageKey);
+  static Future<List<Map<String, dynamic>>> getRequests() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw StateError('You must be signed in.');
 
-    if (savedData == null || savedData.isEmpty) {
-      return [];
+    final role = await UserProfileService.getMyRole();
+    Query<Map<String, dynamic>> query = _requests;
+    if (role != 'hod') {
+      if (role != 'student') {
+        throw StateError('Your account cannot view lab requests.');
+      }
+      query = query.where('studentId', isEqualTo: user.uid);
     }
 
-    final decodedData = jsonDecode(savedData) as List<dynamic>;
-    final requests = decodedData
-        .map((item) => Map<String, dynamic>.from(item as Map))
-        .toList();
-
-    final filtered = studentName == null
-        ? requests
-        : requests
-              .where((request) => request['student'] == studentName)
-              .toList();
-
-    filtered.sort(
+    final snapshot = await query.get();
+    final requests = snapshot.docs.map((doc) {
+      final data = doc.data();
+      final createdAt = data['createdAt'];
+      return <String, dynamic>{
+        'id': doc.id,
+        ...data,
+        if (createdAt is Timestamp)
+          'createdAt': createdAt.toDate().toIso8601String(),
+      };
+    }).toList();
+    requests.sort(
       (a, b) => (b['createdAt'] ?? '').toString().compareTo(
         (a['createdAt'] ?? '').toString(),
       ),
     );
-
-    return filtered;
+    return requests;
   }
 
   static Future<void> addRequest(Map<String, dynamic> request) async {
-    final preferences = await SharedPreferences.getInstance();
-    final requests = await getRequests();
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw StateError('You must be signed in.');
+    if (await UserProfileService.getMyRole() != 'student') {
+      throw StateError('Only students can submit lab requests.');
+    }
 
-    requests.add({
-      'id': DateTime.now().microsecondsSinceEpoch.toString(),
-      'student': request['student'] ?? 'Unknown Student',
-      'lab': request['lab'] ?? '',
-      'date': request['date'] is DateTime
-          ? (request['date'] as DateTime).toIso8601String()
-          : request['date'].toString(),
-      'timeSlot': request['timeSlot'] ?? '',
-      'course': request['course'] ?? '',
-      'purpose': request['purpose'] ?? '',
+    final profile = await UserProfileService.getMyProfile();
+    final date = request['date'];
+    await _requests.add({
+      'studentId': user.uid,
+      'student': (profile['name'] ?? request['student'] ?? 'Student')
+          .toString(),
+      'studentEmail': user.email ?? '',
+      'lab': (request['lab'] ?? '').toString(),
+      'date': date is DateTime ? date.toIso8601String() : date.toString(),
+      'timeSlot': (request['timeSlot'] ?? '').toString(),
+      'course': (request['course'] ?? '').toString(),
+      'purpose': (request['purpose'] ?? '').toString(),
       'status': 'Pending',
-      'createdAt': DateTime.now().toIso8601String(),
+      'createdAt': FieldValue.serverTimestamp(),
     });
-
-    await preferences.setString(storageKey, jsonEncode(requests));
   }
 
   static Future<void> updateRequestStatus(
     String requestId,
     String newStatus,
   ) async {
-    if (!['Pending', 'Approved', 'Rejected'].contains(newStatus)) {
+    if (!['Approved', 'Rejected'].contains(newStatus)) {
       throw ArgumentError('Invalid lab request status.');
     }
-
-    final preferences = await SharedPreferences.getInstance();
-    final requests = await getRequests();
-
-    final index = requests.indexWhere(
-      (request) => request['id']?.toString() == requestId,
-    );
-
-    if (index == -1) {
-      throw Exception('Lab request not found.');
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || await UserProfileService.getMyRole() != 'hod') {
+      throw StateError('Only the HOD can review lab requests.');
     }
 
-    requests[index]['status'] = newStatus;
-    requests[index]['reviewedAt'] = DateTime.now().toIso8601String();
-
-    await preferences.setString(storageKey, jsonEncode(requests));
+    await _requests.doc(requestId).update({
+      'status': newStatus,
+      'reviewedBy': user.uid,
+      'reviewedAt': FieldValue.serverTimestamp(),
+    });
   }
 }

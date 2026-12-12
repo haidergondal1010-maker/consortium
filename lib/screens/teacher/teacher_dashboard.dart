@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_colors.dart';
+import '../../services/meeting_service.dart';
+import '../../services/logout_service.dart';
 import 'teacher_meetings_screen.dart';
 import 'teacher_availability_screen.dart';
 import 'teacher_feedback_screen.dart';
@@ -9,17 +11,78 @@ import '../shared/user_profile_screen.dart';
 import '../../widgets/profile_avatar.dart';
 
 class TeacherDashboard extends StatefulWidget {
-  const TeacherDashboard({super.key});
+  final String teacherName;
+  const TeacherDashboard({super.key, this.teacherName = 'Teacher'});
 
   @override
   State<TeacherDashboard> createState() => _TeacherDashboardState();
 }
 
 class _TeacherDashboardState extends State<TeacherDashboard> {
-  String teacherName = 'Dr. Sarah Ahmed';
+  late Future<List<Map<String, dynamic>>> _meetingsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _reloadMeetings();
+  }
+
+  void _reloadMeetings() {
+    _meetingsFuture = MeetingService.getMeetings();
+  }
+
+  Future<void> _openMeetings() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TeacherMeetingsScreen(teacherName: widget.teacherName),
+      ),
+    );
+    if (mounted) setState(_reloadMeetings);
+  }
+
+  Future<void> _openAvailability() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const TeacherAvailabilityScreen()),
+    );
+  }
+
+  Widget _statCard(String title, int value, IconData icon, Color color) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: color, size: 26),
+            const SizedBox(height: 12),
+            Text(
+              value.toString(),
+              style: const TextStyle(
+                color: navy,
+                fontSize: 26,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            Text(
+              title,
+              style: const TextStyle(color: Colors.blueGrey, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: lightBackground,
       appBar: AppBar(
         title: const Text('Teacher Dashboard'),
         backgroundColor: navy,
@@ -32,501 +95,232 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
               MaterialPageRoute(
                 builder: (_) => UserProfileScreen(
                   role: 'Teacher',
-                  displayName: teacherName,
+                  displayName: widget.teacherName,
                 ),
               ),
             ),
             icon: const ProfileAvatar(role: 'teacher', radius: 16),
           ),
+          IconButton(
+            tooltip: 'Log out',
+            onPressed: () => confirmLogout(context),
+            icon: const Icon(Icons.logout),
+          ),
           const SizedBox(width: 8),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Welcome back, Teacher!',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                color: navy,
-              ),
-            ),
+      body: RefreshIndicator(
+        onRefresh: () async => setState(_reloadMeetings),
+        child: FutureBuilder<List<Map<String, dynamic>>>(
+          future: _meetingsFuture,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (snapshot.hasError) {
+              return ListView(
+                padding: const EdgeInsets.all(24),
+                children: [
+                  Text('Could not load your meetings: ${snapshot.error}'),
+                ],
+              );
+            }
 
-            const SizedBox(height: 8),
+            final meetings = snapshot.data ?? [];
+            final pending = meetings
+                .where((item) => item['status'] == 'Pending')
+                .length;
+            final upcoming = meetings
+                .where((item) => item['status'] == 'Upcoming')
+                .length;
+            final completed = meetings
+                .where((item) => item['status'] == 'Completed')
+                .length;
+            final visibleMeetings = meetings
+                .where(
+                  (item) =>
+                      item['status'] == 'Pending' ||
+                      item['status'] == 'Upcoming',
+                )
+                .take(4)
+                .toList();
 
-            const Text(
-              'Here is your teaching overview.',
-              style: TextStyle(color: Colors.blueGrey, fontSize: 14),
-            ),
-
-            const SizedBox(height: 28),
-            const Text(
-              'Your Overview',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                color: navy,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              width: double.infinity,
+            return ListView(
               padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
+              children: [
+                Text(
+                  'Welcome back, ${widget.teacherName}!',
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    color: navy,
                   ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(Icons.calendar_today, color: navy, size: 28),
-                  const SizedBox(height: 12),
-                  const Text(
-                    "Today's Meetings",
-                    style: TextStyle(color: Colors.blueGrey, fontSize: 14),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Here is your live teaching overview.',
+                  style: TextStyle(color: Colors.blueGrey, fontSize: 14),
+                ),
+                const SizedBox(height: 24),
+                const Text(
+                  'Meeting Overview',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: navy,
                   ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    '4',
-                    style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                      color: navy,
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    _statCard(
+                      'Pending',
+                      pending,
+                      Icons.pending_actions,
+                      Colors.orange,
                     ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(
-                    Icons.pending_actions,
-                    color: Colors.orange,
-                    size: 28,
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Pending Requests',
-                    style: TextStyle(color: Colors.blueGrey, fontSize: 14),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    '3',
-                    style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                      color: navy,
+                    const SizedBox(width: 10),
+                    _statCard(
+                      'Upcoming',
+                      upcoming,
+                      Icons.event_available,
+                      Colors.blue,
                     ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(Icons.people, color: Colors.blue, size: 28),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Total Students',
-                    style: TextStyle(color: Colors.blueGrey, fontSize: 14),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    '120',
-                    style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                      color: navy,
+                    const SizedBox(width: 10),
+                    _statCard(
+                      'Completed',
+                      completed,
+                      Icons.check_circle_outline,
+                      Colors.green,
                     ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Upcoming Meetings',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                color: navy,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Ahmed Khan',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: navy,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Software Engineering',
-                    style: TextStyle(color: Colors.blueGrey, fontSize: 14),
-                  ),
-                  const SizedBox(height: 12),
-                  const Row(
-                    children: [
-                      Icon(Icons.calendar_month, size: 18, color: navy),
-                      SizedBox(width: 8),
-                      Text('Monday, 17 November'),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  const Row(
-                    children: [
-                      Icon(Icons.access_time, size: 18, color: navy),
-                      SizedBox(width: 8),
-                      Text('10:00 AM'),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Fatima Noor',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: navy,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Database Systems',
-                    style: TextStyle(color: Colors.blueGrey, fontSize: 14),
-                  ),
-                  const SizedBox(height: 12),
-                  const Row(
-                    children: [
-                      Icon(Icons.calendar_month, size: 18, color: navy),
-                      SizedBox(width: 8),
-                      Text('Tuesday, 18 November'),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  const Row(
-                    children: [
-                      Icon(Icons.access_time, size: 18, color: navy),
-                      SizedBox(width: 8),
-                      Text('11:00 AM'),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Meeting Requests',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                color: navy,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Usman Ali',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: navy,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Request: Database Systems discussion',
-                    style: TextStyle(color: Colors.blueGrey, fontSize: 14),
-                  ),
-                  const SizedBox(height: 12),
-                  const Row(
-                    children: [
-                      Icon(Icons.calendar_month, size: 18, color: navy),
-                      SizedBox(width: 8),
-                      Text('Wednesday, 19 November'),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  const Row(
-                    children: [
-                      Icon(Icons.access_time, size: 18, color: navy),
-                      SizedBox(width: 8),
-                      Text('02:00 PM'),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: () {},
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.green,
-                            foregroundColor: Colors.white,
-                          ),
-                          child: const Text('Accept'),
-                        ),
+                  ],
+                ),
+                const SizedBox(height: 26),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Recent Meeting Requests',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.bold,
+                        color: navy,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: () {},
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.red,
-                            foregroundColor: Colors.white,
-                          ),
-                          child: const Text('Reject'),
+                    ),
+                    TextButton(
+                      onPressed: _openMeetings,
+                      child: const Text('View all'),
+                    ),
+                  ],
+                ),
+                if (visibleMeetings.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 14),
+                    child: Text(
+                      'You have no pending or upcoming meetings.',
+                      style: TextStyle(color: Colors.blueGrey),
+                    ),
+                  )
+                else
+                  ...visibleMeetings.map((meeting) {
+                    final status = (meeting['status'] ?? 'Pending').toString();
+                    final date = DateTime.tryParse(
+                      meeting['date']?.toString() ?? '',
+                    );
+                    final dateLabel = date == null
+                        ? (meeting['date'] ?? '').toString()
+                        : '${date.day}/${date.month}/${date.year}';
+                    return Card(
+                      color: Colors.white,
+                      elevation: 0,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: ListTile(
+                        leading: const CircleAvatar(
+                          backgroundColor: Color(0xFFE8EEF8),
+                          child: Icon(Icons.person_outline, color: navy),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Manage Availability',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                color: navy,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Your Available Hours',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: navy,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  const Row(
-                    children: [
-                      Icon(Icons.calendar_today, color: navy, size: 20),
-                      SizedBox(width: 10),
-                      Text('Monday - Friday'),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  const Row(
-                    children: [
-                      Icon(Icons.access_time, color: navy, size: 20),
-                      SizedBox(width: 10),
-                      Text('09:00 AM - 03:00 PM'),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) =>
-                                const TeacherAvailabilityScreen(),
+                        title: Text(
+                          meeting['student']?.toString() ?? 'Student',
+                        ),
+                        subtitle: Text(
+                          '${meeting['purpose'] ?? 'Meeting'}\n$dateLabel • ${meeting['time'] ?? ''}',
+                        ),
+                        isThreeLine: true,
+                        trailing: Text(
+                          status,
+                          style: TextStyle(
+                            color: status == 'Pending'
+                                ? Colors.orange
+                                : Colors.blue,
+                            fontWeight: FontWeight.w600,
                           ),
-                        );
-                      },
-                      icon: const Icon(Icons.edit),
-                      label: const Text('Edit Availability'),
-                      style: OutlinedButton.styleFrom(foregroundColor: navy),
+                        ),
+                        onTap: _openMeetings,
+                      ),
+                    );
+                  }),
+                const SizedBox(height: 24),
+                const Text(
+                  'Quick Actions',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: navy,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _openMeetings,
+                    icon: const Icon(Icons.calendar_month),
+                    label: const Text('Manage Meeting Requests'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: navy,
+                      padding: const EdgeInsets.symmetric(vertical: 15),
                     ),
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Quick Actions',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                color: navy,
-              ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) =>
-                          TeacherMeetingsScreen(teacherName: teacherName),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _openAvailability,
+                    icon: const Icon(Icons.schedule),
+                    label: const Text('Manage Availability'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const TeacherFeedbackScreen(),
+                      ),
                     ),
-                  );
-                },
-                icon: const Icon(Icons.calendar_month),
-                label: const Text('View All Meetings'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: navy,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    icon: const Icon(Icons.rate_review_outlined),
+                    label: const Text('View Student Feedback'),
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const ResourcesScreen()),
-                ),
-                icon: const Icon(Icons.devices_outlined),
-                label: const Text('Browse University Resources'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: navy,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const TeacherFeedbackScreen(),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const ResourcesScreen(),
+                      ),
                     ),
-                  );
-                },
-                icon: const Icon(Icons.rate_review),
-                label: const Text('View Student Feedback'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: navy,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    icon: const Icon(Icons.devices_outlined),
+                    label: const Text('Browse University Resources'),
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 16),
-          ],
+              ],
+            );
+          },
         ),
       ),
     );

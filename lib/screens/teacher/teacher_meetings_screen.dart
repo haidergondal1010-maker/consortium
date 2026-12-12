@@ -37,9 +37,7 @@ class _TeacherMeetingsScreenState extends State<TeacherMeetingsScreen>
   // Load only meetings assigned to this teacher.
   Future<void> loadMeetings() async {
     try {
-      final savedMeetings = await MeetingService.getMeetings(
-        teacherName: widget.teacherName,
-      );
+      final savedMeetings = await MeetingService.getMeetings();
 
       if (!mounted) return;
 
@@ -62,11 +60,7 @@ class _TeacherMeetingsScreenState extends State<TeacherMeetingsScreen>
   // Update meeting status and refresh the list.
   Future<void> updateStatus(String id, String status) async {
     try {
-      await MeetingService.updateMeetingStatus(
-        id,
-        status,
-        teacherName: widget.teacherName,
-      );
+      await MeetingService.updateMeetingStatus(id, status);
 
       await loadMeetings();
 

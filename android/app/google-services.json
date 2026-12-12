@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "280541938085",
+    "project_id": "consortium-4e3c6",
+    "storage_bucket": "consortium-4e3c6.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:280541938085:android:2d8049cf2351486286e84c",
+        "android_client_info": {
+          "package_name": "com.example.consortium"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAlfC4fj5T20WM9fygxgTYNsXBn7f8jJNQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

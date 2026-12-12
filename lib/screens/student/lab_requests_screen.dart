@@ -52,9 +52,7 @@ class _LabRequestsScreenState extends State<LabRequestsScreen> {
   }
 
   void _loadRequests() {
-    _requestsFuture = LabRequestService.getRequests(
-      studentName: widget.studentName,
-    );
+    _requestsFuture = LabRequestService.getRequests();
   }
 
   Future<void> _chooseDate() async {
@@ -217,6 +215,7 @@ class _LabRequestsScreenState extends State<LabRequestsScreen> {
             const SizedBox(height: 8),
             TextFormField(
               controller: _courseController,
+              maxLength: 120,
               textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(
                 prefixIcon: Icon(Icons.menu_book_outlined),

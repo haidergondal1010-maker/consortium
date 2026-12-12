@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app_colors.dart';
 import '../../services/meeting_service.dart';
+import '../../services/lab_request_service.dart';
+import '../../services/logout_service.dart';
 import 'meeting_request_screen.dart';
 import 'lab_requests_screen.dart';
 import 'profile_screen.dart';
@@ -9,7 +11,8 @@ import 'course_feedback_screen.dart';
 import '../shared/resources_screen.dart';
 
 class StudentDashboard extends StatefulWidget {
-  const StudentDashboard({super.key});
+  final String studentName;
+  const StudentDashboard({super.key, this.studentName = 'Student'});
 
   @override
   State<StudentDashboard> createState() => _StudentDashboardState();
@@ -17,7 +20,7 @@ class StudentDashboard extends StatefulWidget {
 
 class _StudentDashboardState extends State<StudentDashboard> {
   List<Map<String, dynamic>> pendingRequests = [];
-  String studentName = 'Alex Johnson';
+  String get studentName => widget.studentName;
   int _selectedIndex = 0;
 
   void _showMessage(String message) {
@@ -35,6 +38,20 @@ class _StudentDashboardState extends State<StudentDashboard> {
     ];
 
     return Scaffold(
+      appBar: AppBar(
+        title: const Text('Student Dashboard'),
+        backgroundColor: navy,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        actions: [
+          IconButton(
+            tooltip: 'Log out',
+            onPressed: () => confirmLogout(context),
+            icon: const Icon(Icons.logout),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: SafeArea(child: pages[_selectedIndex]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
@@ -221,15 +238,10 @@ class _StudentDashboardState extends State<StudentDashboard> {
           ),
           const SizedBox(height: 8),
 
-          _meetingCard(
-            teacher: 'Dr. Sarah Ahmed',
-            subject: 'Database Systems',
-            date: 'Monday, 10:30 AM',
-          ),
+          _buildUpcomingMeetingPreview(),
 
           const SizedBox(height: 26),
 
-          // RECENT REQUESTS
           const Text(
             'Recent Requests',
             style: TextStyle(
@@ -239,24 +251,86 @@ class _StudentDashboardState extends State<StudentDashboard> {
             ),
           ),
           const SizedBox(height: 14),
-
-          _requestCard(
-            title: 'Computer Lab Request',
-            subtitle: 'Lab 204 • Practical session',
-            status: 'Approved',
-            statusColor: Colors.green,
-          ),
-          const SizedBox(height: 10),
-          _requestCard(
-            title: 'Projector Request',
-            subtitle: 'Lecture Hall • Presentation',
-            status: 'Pending',
-            statusColor: Colors.orange,
-          ),
+          _buildRecentRequestsPreview(),
 
           const SizedBox(height: 20),
         ],
       ),
+    );
+  }
+
+  Widget _buildUpcomingMeetingPreview() {
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: MeetingService.getMeetings(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final meetings = (snapshot.data ?? [])
+            .where((meeting) => meeting['status'] == 'Upcoming')
+            .take(2)
+            .toList();
+        if (meetings.isEmpty) {
+          return const Text(
+            'No upcoming meetings yet.',
+            style: TextStyle(color: Colors.blueGrey),
+          );
+        }
+        return Column(
+          children: meetings.map((meeting) {
+            final date = DateTime.tryParse(meeting['date']?.toString() ?? '');
+            final dateLabel = date == null
+                ? (meeting['date'] ?? '').toString()
+                : '${date.day}/${date.month}/${date.year}';
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _meetingCard(
+                teacher: (meeting['teacher'] ?? 'Teacher').toString(),
+                subject: (meeting['purpose'] ?? 'Meeting').toString(),
+                date: '$dateLabel • ${(meeting['time'] ?? '').toString()}',
+              ),
+            );
+          }).toList(),
+        );
+      },
+    );
+  }
+
+  Widget _buildRecentRequestsPreview() {
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: LabRequestService.getRequests(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final requests = (snapshot.data ?? []).take(3).toList();
+        if (requests.isEmpty) {
+          return const Text(
+            'You have not submitted any lab requests yet.',
+            style: TextStyle(color: Colors.blueGrey),
+          );
+        }
+        return Column(
+          children: requests.map((request) {
+            final status = (request['status'] ?? 'Pending').toString();
+            final color = status == 'Approved'
+                ? Colors.green
+                : status == 'Rejected'
+                ? Colors.red
+                : Colors.orange;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _requestCard(
+                title: (request['lab'] ?? 'Lab request').toString(),
+                subtitle:
+                    '${request['course'] ?? ''} • ${request['date'] ?? ''}',
+                status: status,
+                statusColor: color,
+              ),
+            );
+          }).toList(),
+        );
+      },
     );
   }
 

@@ -48,11 +48,12 @@ class _ResourcesScreenState extends State<ResourcesScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _textField(name, 'Resource name'),
-                  _textField(category, 'Category'),
-                  _textField(location, 'Location'),
+                  _textField(name, 'Resource name', maxLength: 120),
+                  _textField(category, 'Category', maxLength: 100),
+                  _textField(location, 'Location', maxLength: 150),
                   TextFormField(
                     controller: notes,
+                    maxLength: 500,
                     decoration: const InputDecoration(
                       labelText: 'Notes (optional)',
                     ),
@@ -116,9 +117,14 @@ class _ResourcesScreenState extends State<ResourcesScreen> {
     notes.dispose();
   }
 
-  Widget _textField(TextEditingController controller, String label) {
+  Widget _textField(
+    TextEditingController controller,
+    String label, {
+    int? maxLength,
+  }) {
     return TextFormField(
       controller: controller,
+      maxLength: maxLength,
       decoration: InputDecoration(labelText: label),
       validator: (value) =>
           value == null || value.trim().isEmpty ? 'Enter $label' : null,

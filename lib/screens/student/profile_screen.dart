@@ -1,12 +1,13 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app_colors.dart';
+import '../../services/user_profile_service.dart';
 import '../../widgets/profile_avatar.dart';
 
 class StudentProfileScreen extends StatefulWidget {
   final String studentName;
   const StudentProfileScreen({super.key, required this.studentName});
+
   @override
   State<StudentProfileScreen> createState() => _StudentProfileScreenState();
 }
@@ -16,10 +17,12 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
   late final TextEditingController _name = TextEditingController(
     text: widget.studentName,
   );
-  final _roll = TextEditingController(text: 'UOC-CS-F2024-005');
-  final _department = TextEditingController(text: 'Computer Science');
-  final _email = TextEditingController(text: 'student@university.edu');
+  final _roll = TextEditingController();
+  final _department = TextEditingController();
+  final _email = TextEditingController();
   bool _loading = true;
+  bool _saving = false;
+
   @override
   void initState() {
     super.initState();
@@ -27,47 +30,89 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
   }
 
   Future<void> _load() async {
-    final p = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() {
-      _name.text = p.getString('profile_student_name') ?? widget.studentName;
-      _roll.text = p.getString('profile_roll') ?? _roll.text;
-      _department.text = p.getString('profile_department') ?? _department.text;
-      _email.text = p.getString('profile_email') ?? _email.text;
-      _loading = false;
-    });
-  }
-
-  Future<void> _save() async {
-    if (!_form.currentState!.validate()) return;
-    final p = await SharedPreferences.getInstance();
-    await p.setString('profile_student_name', _name.text.trim());
-    await p.setString('profile_roll', _roll.text.trim());
-    await p.setString('profile_department', _department.text.trim());
-    await p.setString('profile_email', _email.text.trim());
-    if (mounted) {
-      setState(() {});
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Profile saved on this device.')),
-      );
+    try {
+      final profile = await UserProfileService.getMyProfile();
+      if (!mounted) return;
+      setState(() {
+        _name.text = (profile['name'] ?? widget.studentName).toString();
+        _roll.text = (profile['rollNumber'] ?? '').toString();
+        _department.text = (profile['department'] ?? '').toString();
+        _email.text = (profile['email'] ?? '').toString();
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not load profile: $error')));
     }
   }
 
+  Future<void> _save() async {
+    if (!_form.currentState!.validate() || _saving) return;
+    setState(() => _saving = true);
+    try {
+      await UserProfileService.updateMyProfile(
+        name: _name.text,
+        rollNumber: _roll.text,
+        department: _department.text,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profile saved to the cloud.')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save profile: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Widget _field(
+    String label,
+    TextEditingController controller,
+    IconData icon, {
+    bool readOnly = false,
+    bool required = true,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: TextFormField(
+        controller: controller,
+        readOnly: readOnly,
+        validator: (value) =>
+            required && (value == null || value.trim().isEmpty)
+            ? 'Please enter $label'
+            : null,
+        decoration: InputDecoration(
+          labelText: label,
+          prefixIcon: Icon(icon),
+          filled: true,
+          fillColor: readOnly ? const Color(0xFFF0F2F5) : Colors.white,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide.none,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: lightBackground,
-    appBar: AppBar(
-      title: const Text('My Profile'),
-      backgroundColor: navy,
-      foregroundColor: Colors.white,
-    ),
-    body: _loading
+  Widget build(BuildContext context) {
+    return _loading
         ? const Center(child: CircularProgressIndicator())
         : SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: Form(
               key: _form,
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Container(
                     width: double.infinity,
@@ -96,63 +141,56 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
                           'Student Account',
                           style: TextStyle(color: Color(0xFFDCE5F3)),
                         ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Tap the camera icon to change your picture',
-                          style: TextStyle(
-                            color: Color(0xFFDCE5F3),
-                            fontSize: 12,
-                          ),
-                        ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 20),
                   _field('Full name', _name, Icons.person_outline),
-                  _field('Roll number', _roll, Icons.badge_outlined),
+                  _field(
+                    'Roll number',
+                    _roll,
+                    Icons.badge_outlined,
+                    required: false,
+                  ),
                   _field('Department', _department, Icons.school_outlined),
-                  _field('Email address', _email, Icons.email_outlined),
+                  _field(
+                    'Email address',
+                    _email,
+                    Icons.email_outlined,
+                    readOnly: true,
+                  ),
                   const SizedBox(height: 12),
                   SizedBox(
                     width: double.infinity,
                     height: 50,
                     child: FilledButton.icon(
-                      onPressed: _save,
+                      onPressed: _saving ? null : _save,
                       style: FilledButton.styleFrom(backgroundColor: navy),
                       icon: const Icon(Icons.save_outlined),
-                      label: const Text('Save Profile'),
+                      label: _saving
+                          ? const SizedBox(
+                              height: 18,
+                              width: 18,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : const Text('Save Profile'),
                     ),
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'This is a local prototype profile. Changes are saved on this device and are not synced to a university account.',
+                    'Your profile details are synchronized with your Consortium account.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.blueGrey, fontSize: 12),
                   ),
                 ],
               ),
             ),
-          ),
-  );
-  Widget _field(String label, TextEditingController c, IconData icon) =>
-      Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: TextFormField(
-          controller: c,
-          validator: (v) =>
-              v == null || v.trim().isEmpty ? 'Please enter $label' : null,
-          decoration: InputDecoration(
-            labelText: label,
-            prefixIcon: Icon(icon),
-            filled: true,
-            fillColor: Colors.white,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
-              borderSide: BorderSide.none,
-            ),
-          ),
-        ),
-      );
+          );
+  }
+
   @override
   void dispose() {
     _name.dispose();

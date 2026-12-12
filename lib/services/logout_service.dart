@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../screens/login_screen.dart';
@@ -23,6 +24,9 @@ Future<void> confirmLogout(BuildContext context) async {
   );
 
   if (shouldLogout != true || !context.mounted) return;
+
+  await FirebaseAuth.instance.signOut();
+  if (!context.mounted) return;
 
   Navigator.of(context).pushAndRemoveUntil(
     MaterialPageRoute(builder: (_) => const LoginScreen()),
