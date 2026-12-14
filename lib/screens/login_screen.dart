@@ -165,32 +165,39 @@ class _LoginScreenState extends State<LoginScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const SizedBox(height: 20),
-                    const CircleAvatar(
-                      radius: 36,
-                      backgroundColor: navy,
-                      child: Icon(
-                        Icons.school_rounded,
-                        color: Colors.white,
-                        size: 38,
+                    Align(
+                      alignment: Alignment.center,
+                      child: Image.asset(
+                        'assets/branding/consortium_mark.png',
+                        width: 154,
+                        height: 154,
+                        fit: BoxFit.contain,
+                        semanticLabel: 'Consortium academic mark',
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 10),
                     const Text(
-                      'Consortium',
+                      'CONSORTIUM',
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: 30,
-                        fontWeight: FontWeight.bold,
+                        fontSize: 27,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 2.0,
                         color: navy,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 5),
                     const Text(
-                      'University Resource & Operations Management',
+                      'Academic Collaboration Platform',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, color: Colors.blueGrey),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0.35,
+                        color: Colors.blueGrey,
+                      ),
                     ),
-                    const SizedBox(height: 36),
+                    const SizedBox(height: 34),
                     const Text(
                       'Welcome back',
                       style: TextStyle(

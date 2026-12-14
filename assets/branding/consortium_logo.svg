@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1050" viewBox="0 0 1000 1050">
+  <title>Consortium — Academic Collaboration Platform</title>
+  <desc>Stylized C with graduation cap and open book, in navy blue and gold.</desc>
+  <g transform="translate(100,35) scale(1.0)"><g stroke-linecap="round" stroke-linejoin="round">
+  <!-- The C monogram -->
+  <path d="M 640 250 C 565 175 474 145 376 163 C 246 187 155 299 155 430 C 155 567 265 675 403 675 C 493 675 568 628 620 557"
+        fill="none" stroke="#D6A23A" stroke-width="104" opacity="0.98"/>
+  <path d="M 645 250 C 568 177 476 150 382 170 C 258 197 174 304 174 430 C 174 555 272 655 400 655 C 481 655 548 615 595 551"
+        fill="none" stroke="#142B52" stroke-width="78"/>
+  <!-- Open book set in the open lower-right of the C -->
+  <path d="M 424 515 C 370 482 318 487 270 516 L 270 630 C 323 600 375 603 424 641 Z"
+        fill="#FFFFFF" stroke="#142B52" stroke-width="11"/>
+  <path d="M 424 515 C 478 482 530 487 578 516 L 578 630 C 525 600 473 603 424 641 Z"
+        fill="#E7EFFB" stroke="#142B52" stroke-width="11"/>
+  <path d="M 424 515 L 424 641" stroke="#D6A23A" stroke-width="12"/>
+  <path d="M 285 535 C 329 513 369 514 405 535" fill="none" stroke="#1767C2" stroke-width="10"/>
+  <path d="M 443 535 C 480 513 519 514 563 535" fill="none" stroke="#1767C2" stroke-width="10"/>
+  <!-- Graduation cap -->
+  <path d="M 248 112 L 420 39 L 592 112 L 420 185 Z" fill="#142B52"/>
+  <path d="M 315 140 Q 420 198 525 140 L 525 166 Q 420 225 315 166 Z" fill="#1767C2"/>
+  <path d="M 592 112 L 606 188" fill="none" stroke="#D6A23A" stroke-width="10"/>
+  <circle cx="606" cy="193" r="11" fill="#D6A23A"/>
+  <path d="M 606 202 L 592 250 L 620 250 Z" fill="#D6A23A"/>
+</g></g>
+  <text x="500" y="850" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="82" font-weight="700" letter-spacing="5" fill="#142B52">CONSORTIUM</text>
+  <text x="500" y="939" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="30" font-weight="500" letter-spacing="1.1" fill="#142B52">Academic Collaboration Platform</text>
+</svg>
