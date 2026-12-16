@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/meeting_service.dart';
@@ -770,40 +770,4 @@ class _StudentDashboardState extends State<StudentDashboard> {
     );
   }
 
-  Widget _buildPlaceholderPage(
-    IconData icon,
-    String title,
-    String description,
-  ) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(30),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            CircleAvatar(
-              radius: 38,
-              backgroundColor: const Color(0xFFE0E8F5),
-              child: Icon(icon, size: 38, color: navy),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 23,
-                fontWeight: FontWeight.bold,
-                color: navy,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              description,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.blueGrey, fontSize: 14),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

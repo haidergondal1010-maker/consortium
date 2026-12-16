@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/lab_request_service.dart';
@@ -8,6 +8,9 @@ import '../shared/resources_screen.dart';
 import 'hod_ratings_screen.dart';
 import 'hod_engagement_screen.dart';
 import 'teacher_account_management_screen.dart';
+import 'course_management_screen.dart';
+import 'student_applications_screen.dart';
+import 'timetable_import_screen.dart';
 import '../shared/user_profile_screen.dart';
 import '../../widgets/profile_avatar.dart';
 
@@ -206,6 +209,20 @@ class _HodDashboardScreenState extends State<HodDashboardScreen> {
             ),
             const SizedBox(height: 10),
             _FeatureTile(
+              icon: Icons.assignment_ind_outlined,
+              title: 'Student Applications',
+              subtitle: 'View all students and review pending applications',
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StudentApplicationsScreen())),
+            ),
+            const SizedBox(height: 10),
+            _FeatureTile(
+              icon: Icons.calendar_month_outlined,
+              title: 'Import Timetable',
+              subtitle: 'Validate and import a semester timetable from CSV',
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TimetableImportScreen())),
+            ),
+            const SizedBox(height: 10),
+            _FeatureTile(
               icon: Icons.manage_accounts_outlined,
               title: 'Teacher Accounts',
               subtitle:
@@ -216,6 +233,16 @@ class _HodDashboardScreenState extends State<HodDashboardScreen> {
                   builder: (_) => const TeacherAccountManagementScreen(),
                 ),
               ),
+            ),
+            const SizedBox(height: 10),
+            _FeatureTile(
+              icon: Icons.menu_book_outlined,
+              title: 'Courses',
+              subtitle: 'Create courses and assign them to teachers',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const CourseManagementScreen()),
+              ).then((_) => setState(() {})),
             ),
             const SizedBox(height: 10),
             _FeatureTile(

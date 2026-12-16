@@ -15,3 +15,7 @@ A few resources to get you started if this is your first Flutter project:
 For help getting started with Flutter development, view the
 [online documentation](https://docs.flutter.dev/), which offers tutorials,
 samples, guidance on mobile development, and a full API reference.
+
+## Added management workflows
+
+See [FEATURES_SETUP.md](FEATURES_SETUP.md) for deployment and usage instructions for HOD course management, teacher-specific course selection, CSV timetable imports, and email-verified student applications requiring HOD approval.

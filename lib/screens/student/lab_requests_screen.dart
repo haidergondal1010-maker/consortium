@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/lab_request_service.dart';
@@ -195,7 +195,7 @@ class _LabRequestsScreenState extends State<LabRequestsScreen> {
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
-              value: _selectedLab,
+              initialValue: _selectedLab,
               decoration: const InputDecoration(
                 prefixIcon: Icon(Icons.science_outlined),
                 hintText: 'Choose a laboratory',

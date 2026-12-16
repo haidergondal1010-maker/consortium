@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/resource_service.dart';
@@ -26,70 +26,82 @@ class _ResourcesScreenState extends State<ResourcesScreen> {
   }
 
   Future<void> _edit([Map<String, dynamic>? item]) async {
-    final name = TextEditingController(text: item?['name']?.toString() ?? '');
-    final category = TextEditingController(
-      text: item?['category']?.toString() ?? '',
-    );
-    final location = TextEditingController(
-      text: item?['location']?.toString() ?? '',
-    );
-    final notes = TextEditingController(text: item?['notes']?.toString() ?? '');
-    String status = item?['status']?.toString() ?? 'Available';
     final formKey = GlobalKey<FormState>();
+    var name = item?['name']?.toString() ?? '';
+    var category = item?['category']?.toString() ?? '';
+    var location = item?['location']?.toString() ?? '';
+    var notes = item?['notes']?.toString() ?? '';
+    var status = item?['status']?.toString() ?? 'Available';
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (dialogContext, setDialogState) => AlertDialog(
           title: Text(item == null ? 'Add resource' : 'Edit resource'),
-          content: Form(
-            key: formKey,
+          content: SizedBox(
+            width: 440,
             child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _textField(name, 'Resource name', maxLength: 120),
-                  _textField(category, 'Category', maxLength: 100),
-                  _textField(location, 'Location', maxLength: 150),
-                  TextFormField(
-                    controller: notes,
-                    maxLength: 500,
-                    decoration: const InputDecoration(
-                      labelText: 'Notes (optional)',
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextFormField(
+                      initialValue: name,
+                      decoration: const InputDecoration(labelText: 'Resource name'),
+                      maxLength: 120,
+                      onSaved: (value) => name = value?.trim() ?? '',
+                      validator: (value) => value == null || value.trim().isEmpty ? 'Enter resource name.' : null,
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    value: status,
-                    decoration: const InputDecoration(
-                      labelText: 'Availability',
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      initialValue: category,
+                      decoration: const InputDecoration(labelText: 'Category'),
+                      maxLength: 100,
+                      onSaved: (value) => category = value?.trim() ?? '',
+                      validator: (value) => value == null || value.trim().isEmpty ? 'Enter category.' : null,
                     ),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'Available',
-                        child: Text('Available'),
-                      ),
-                      DropdownMenuItem(value: 'In Use', child: Text('In Use')),
-                      DropdownMenuItem(
-                        value: 'Maintenance',
-                        child: Text('Maintenance'),
-                      ),
-                    ],
-                    onChanged: (value) =>
-                        setDialogState(() => status = value ?? 'Available'),
-                  ),
-                ],
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      initialValue: location,
+                      decoration: const InputDecoration(labelText: 'Location'),
+                      maxLength: 150,
+                      onSaved: (value) => location = value?.trim() ?? '',
+                      validator: (value) => value == null || value.trim().isEmpty ? 'Enter location.' : null,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      initialValue: notes,
+                      maxLength: 500,
+                      minLines: 2,
+                      maxLines: 4,
+                      decoration: const InputDecoration(labelText: 'Notes (optional)'),
+                      onSaved: (value) => notes = value?.trim() ?? '',
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: status,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Availability'),
+                      items: const [
+                        DropdownMenuItem(value: 'Available', child: Text('Available')),
+                        DropdownMenuItem(value: 'In Use', child: Text('In Use')),
+                        DropdownMenuItem(value: 'Maintenance', child: Text('Maintenance')),
+                      ],
+                      onChanged: (value) => setDialogState(() => status = value ?? 'Available'),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
-            ),
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
             FilledButton(
               onPressed: () {
-                if (formKey.currentState!.validate()) {
+                if (formKey.currentState?.validate() ?? false) {
+                  formKey.currentState!.save();
                   Navigator.pop(dialogContext, true);
                 }
               },
@@ -100,35 +112,24 @@ class _ResourcesScreenState extends State<ResourcesScreen> {
       ),
     );
 
-    if (confirmed == true) {
+    if (confirmed != true || !mounted) return;
+    try {
       await ResourceService.saveResource({
         'id': item?['id'] ?? '',
-        'name': name.text.trim(),
-        'category': category.text.trim(),
-        'location': location.text.trim(),
-        'notes': notes.text.trim(),
+        'name': name,
+        'category': category,
+        'location': location,
+        'notes': notes,
         'status': status,
       });
-      _reload();
+      if (mounted) _reload();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save resource: $error')),
+        );
+      }
     }
-    name.dispose();
-    category.dispose();
-    location.dispose();
-    notes.dispose();
-  }
-
-  Widget _textField(
-    TextEditingController controller,
-    String label, {
-    int? maxLength,
-  }) {
-    return TextFormField(
-      controller: controller,
-      maxLength: maxLength,
-      decoration: InputDecoration(labelText: label),
-      validator: (value) =>
-          value == null || value.trim().isEmpty ? 'Enter $label' : null,
-    );
   }
 
   Future<void> _delete(Map<String, dynamic> item) async {
@@ -278,7 +279,7 @@ class _ResourcesScreenState extends State<ResourcesScreen> {
                                       vertical: 6,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: color.withOpacity(.12),
+                                      color: color.withValues(alpha: .12),
                                       borderRadius: BorderRadius.circular(20),
                                     ),
                                     child: Text(

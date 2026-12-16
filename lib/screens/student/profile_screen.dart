@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/user_profile_service.dart';
@@ -18,7 +18,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
     text: widget.studentName,
   );
   final _roll = TextEditingController();
-  final _department = TextEditingController();
+  final _semester = TextEditingController();
   final _email = TextEditingController();
   bool _loading = true;
   bool _saving = false;
@@ -36,7 +36,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
       setState(() {
         _name.text = (profile['name'] ?? widget.studentName).toString();
         _roll.text = (profile['rollNumber'] ?? '').toString();
-        _department.text = (profile['department'] ?? '').toString();
+        _semester.text = (profile['semester'] ?? '').toString();
         _email.text = (profile['email'] ?? '').toString();
         _loading = false;
       });
@@ -53,11 +53,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
     if (!_form.currentState!.validate() || _saving) return;
     setState(() => _saving = true);
     try {
-      await UserProfileService.updateMyProfile(
-        name: _name.text,
-        rollNumber: _roll.text,
-        department: _department.text,
-      );
+      await UserProfileService.updateMyProfile(name: _name.text);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Profile saved to the cloud.')),
@@ -146,13 +142,8 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
                   ),
                   const SizedBox(height: 20),
                   _field('Full name', _name, Icons.person_outline),
-                  _field(
-                    'Roll number',
-                    _roll,
-                    Icons.badge_outlined,
-                    required: false,
-                  ),
-                  _field('Department', _department, Icons.school_outlined),
+                  _field('Roll number', _roll, Icons.badge_outlined, readOnly: true, required: false),
+                  _field('Semester', _semester, Icons.school_outlined, readOnly: true, required: false),
                   _field(
                     'Email address',
                     _email,
@@ -195,7 +186,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
   void dispose() {
     _name.dispose();
     _roll.dispose();
-    _department.dispose();
+    _semester.dispose();
     _email.dispose();
     super.dispose();
   }

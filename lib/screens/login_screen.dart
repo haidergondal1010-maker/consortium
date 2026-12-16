@@ -1,8 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../app_colors.dart';
+import '../services/auth_service.dart';
 import 'auth/student_registration_screen.dart';
 import 'student/student_dashboard.dart';
 import 'teacher/teacher_dashboard.dart';
@@ -23,7 +24,9 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isLoading = false;
 
   void _showMessage(String message) {
-    if (!mounted) return;
+    if (!mounted) {
+      return;
+    }
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
   }
@@ -38,8 +41,9 @@ class _LoginScreenState extends State<LoginScreen> {
         password: _passwordController.text,
       );
       final user = credential.user;
-      if (user == null)
+      if (user == null) {
         throw StateError('Unable to identify the signed-in user.');
+      }
 
       // Keep the existing Firebase collection name: capital U in `Users`.
       final profileSnapshot = await FirebaseFirestore.instance
@@ -55,7 +59,44 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-      final profile = profileSnapshot.data()!;
+      var profile = profileSnapshot.data()!;
+      if (profile['role'] == 'student' && profile['status'] != 'active') {
+        await user.reload();
+        final refreshed = FirebaseAuth.instance.currentUser;
+        if (refreshed == null || !refreshed.emailVerified) {
+          try {
+            if (refreshed != null) await refreshed.sendEmailVerification();
+          } finally {
+            await FirebaseAuth.instance.signOut();
+          }
+          _showMessage(
+            'Your email is not verified yet. A new verification link has been sent.',
+          );
+          return;
+        }
+        if (profile['status'] == 'unverified') {
+          await AuthService.submitVerifiedApplication();
+          final updatedProfile = await FirebaseFirestore.instance
+              .collection('Users')
+              .doc(user.uid)
+              .get();
+          profile = updatedProfile.data() ?? profile;
+        }
+        if (profile['status'] == 'pending') {
+          await FirebaseAuth.instance.signOut();
+          _showMessage(
+            'Your email is verified. Your application is awaiting HOD approval.',
+          );
+          return;
+        }
+        if (profile['status'] == 'rejected') {
+          await FirebaseAuth.instance.signOut();
+          _showMessage(
+            'Your student application was not approved. Contact the HOD.',
+          );
+          return;
+        }
+      }
       if ((profile['status'] ?? 'active') != 'active') {
         await FirebaseAuth.instance.signOut();
         _showMessage('This account is disabled. Contact the HOD.');
@@ -89,7 +130,9 @@ class _LoginScreenState extends State<LoginScreen> {
           return;
       }
 
-      if (!mounted) return;
+      if (!mounted) {
+      return;
+    }
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => destination),
@@ -217,10 +260,12 @@ class _LoginScreenState extends State<LoginScreen> {
                         prefixIcon: Icon(Icons.mail_outline),
                       ),
                       validator: (value) {
-                        if (value == null || value.trim().isEmpty)
+                        if (value == null || value.trim().isEmpty) {
                           return 'Please enter your email';
-                        if (!value.contains('@') || !value.contains('.'))
+                        }
+                        if (!value.contains('@') || !value.contains('.')) {
                           return 'Enter a valid email address';
+                        }
                         return null;
                       },
                     ),

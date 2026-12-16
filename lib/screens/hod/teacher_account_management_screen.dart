@@ -1,5 +1,5 @@
-import 'package:cloud_functions/cloud_functions.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/account_management_service.dart';
@@ -35,29 +35,77 @@ class _TeacherAccountManagementScreenState
 
   Future<void> _addTeacher() async {
     final formKey = GlobalKey<FormState>();
-    final name = TextEditingController();
-    final email = TextEditingController();
-    final department = TextEditingController();
+    var name = '';
+    var email = '';
+    var department = '';
+    var password = '';
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Create teacher account'),
-        content: Form(
-          key: formKey,
+        content: SizedBox(
+          width: 440,
           child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _input(name, 'Full name', maxLength: 100),
-                _input(email, 'Email address', email: true, maxLength: 254),
-                _input(department, 'Department', maxLength: 100),
-                const SizedBox(height: 8),
-                const Text(
-                  'A teacher login will be created securely. The teacher can use Forgot password? on the sign-in screen to set a private password.',
-                  style: TextStyle(fontSize: 12, color: Colors.blueGrey),
-                ),
-              ],
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextFormField(
+                    decoration: const InputDecoration(labelText: 'Full name'),
+                    textCapitalization: TextCapitalization.words,
+                    maxLength: 100,
+                    onSaved: (value) => name = value?.trim() ?? '',
+                    validator: (value) => value == null || value.trim().isEmpty ? 'Enter the teacher name.' : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    decoration: const InputDecoration(labelText: 'Email address'),
+                    keyboardType: TextInputType.emailAddress,
+                    autocorrect: false,
+                    maxLength: 254,
+                    onSaved: (value) => email = value?.trim() ?? '',
+                    validator: (value) {
+                      final candidate = value?.trim() ?? '';
+                      return RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(candidate)
+                          ? null
+                          : 'Enter a valid email address.';
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    decoration: const InputDecoration(labelText: 'Department'),
+                    textCapitalization: TextCapitalization.words,
+                    maxLength: 100,
+                    onSaved: (value) => department = value?.trim() ?? '',
+                    validator: (value) => value == null || value.trim().isEmpty ? 'Enter the department.' : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    decoration: const InputDecoration(labelText: 'Temporary password'),
+                    obscureText: true,
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    onChanged: (value) => password = value,
+                    validator: (value) => (value?.length ?? 0) < 6 ? 'Use at least 6 characters.' : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    decoration: const InputDecoration(labelText: 'Confirm password'),
+                    obscureText: true,
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    validator: (value) => value != password ? 'Passwords do not match.' : null,
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'The password is sent directly to Firebase Authentication and is not stored in the teacher profile. Share the temporary password with the teacher privately.',
+                    style: TextStyle(fontSize: 12, color: Colors.blueGrey),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -68,40 +116,42 @@ class _TeacherAccountManagementScreenState
           ),
           FilledButton(
             onPressed: () {
-              if (formKey.currentState!.validate()) {
+              if (formKey.currentState?.validate() ?? false) {
+                formKey.currentState!.save();
                 Navigator.pop(dialogContext, true);
               }
             },
-            child: const Text('Create account'),
+            child: const Text('Create teacher'),
           ),
         ],
       ),
     );
 
-    if (confirmed == true) {
-      setState(() => _working = true);
-      try {
-        await AccountManagementService.createTeacher(
-          name: name.text,
-          email: email.text,
-          department: department.text,
-        );
-        if (mounted) setState(_reload);
-        _message(
-          'Teacher account created. Ask the teacher to use Forgot password? to set their password.',
-        );
-      } on FirebaseFunctionsException catch (error) {
-        _message(error.message ?? 'Could not create the teacher account.');
-      } catch (error) {
-        _message('Could not create the teacher account: $error');
-      } finally {
-        if (mounted) setState(() => _working = false);
-      }
+    if (confirmed != true || !mounted) return;
+    setState(() => _working = true);
+    try {
+      await AccountManagementService.createTeacher(
+        name: name,
+        email: email,
+        department: department,
+        password: password,
+      );
+      if (mounted) setState(_reload);
+      _message('Teacher account created. Share the email and temporary password privately.');
+    } on FirebaseAuthException catch (error) {
+      final message = switch (error.code) {
+        'email-already-in-use' => 'An account already exists for this email address.',
+        'invalid-email' => 'The email address is invalid.',
+        'weak-password' => 'Choose a stronger password.',
+        'operation-not-allowed' => 'Email/password sign-in is not enabled in Firebase Authentication.',
+        _ => error.message ?? error.code,
+      };
+      _message('Could not create teacher: $message');
+    } catch (error) {
+      _message('Could not create teacher: $error');
+    } finally {
+      if (mounted) setState(() => _working = false);
     }
-
-    name.dispose();
-    email.dispose();
-    department.dispose();
   }
 
   Future<void> _setDisabled(Map<String, dynamic> teacher) async {
@@ -143,8 +193,6 @@ class _TeacherAccountManagementScreenState
             ? 'Teacher account disabled.'
             : 'Teacher account reactivated.',
       );
-    } on FirebaseFunctionsException catch (error) {
-      _message(error.message ?? 'Could not update the teacher account.');
     } catch (error) {
       _message('Could not update the teacher account: $error');
     } finally {
@@ -152,29 +200,6 @@ class _TeacherAccountManagementScreenState
     }
   }
 
-  Widget _input(
-    TextEditingController controller,
-    String label, {
-    bool email = false,
-    int? maxLength,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: TextFormField(
-        controller: controller,
-        keyboardType: email ? TextInputType.emailAddress : TextInputType.text,
-        maxLength: maxLength,
-        decoration: InputDecoration(labelText: label),
-        validator: (value) {
-          if (value == null || value.trim().isEmpty) return 'Enter $label.';
-          if (email && (!value.contains('@') || !value.contains('.'))) {
-            return 'Enter a valid email address.';
-          }
-          return null;
-        },
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {

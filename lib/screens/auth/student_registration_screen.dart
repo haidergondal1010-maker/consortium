@@ -1,5 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/auth_service.dart';
@@ -16,7 +16,7 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _email = TextEditingController();
-  final _department = TextEditingController();
+  String? _semester = '1st';
   final _rollNumber = TextEditingController();
   final _password = TextEditingController();
   final _confirmPassword = TextEditingController();
@@ -39,14 +39,14 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
         name: _name.text,
         email: _email.text,
         password: _password.text,
-        department: _department.text,
+        semester: _semester!,
         rollNumber: _rollNumber.text,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Student account created. You can now sign in with your email and password.',
+            'Verification email sent. Verify your email, then sign in to submit your application for HOD approval.',
           ),
           duration: Duration(seconds: 5),
         ),
@@ -100,7 +100,7 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
                     ),
                     const SizedBox(height: 6),
                     const Text(
-                      'Student registration automatically creates your login and profile. Teacher and HOD accounts are created by an authorized HOD.',
+                      'Register with your university details. Email verification and HOD approval are both required before student access is enabled.',
                       style: TextStyle(color: Colors.blueGrey, height: 1.4),
                     ),
                     const SizedBox(height: 24),
@@ -117,17 +117,18 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
                       keyboardType: TextInputType.emailAddress,
                       maxLength: 254,
                     ),
-                    _field(
-                      _department,
-                      'Department',
-                      Icons.school_outlined,
-                      maxLength: 100,
+                    DropdownButtonFormField<String>(
+                      initialValue: _semester,
+                      decoration: const InputDecoration(labelText: 'Semester'),
+                      items: const ['1st','2nd','3rd','4th','5th','6th','7th','8th'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+                      onChanged: (v) => setState(() => _semester = v),
+                      validator: (v) => v == null ? 'Select your semester.' : null,
                     ),
+                    const SizedBox(height: 16),
                     _field(
                       _rollNumber,
-                      'Roll number (optional)',
+                      'Roll number',
                       Icons.badge_outlined,
-                      required: false,
                       maxLength: 40,
                     ),
                     TextFormField(
@@ -240,7 +241,6 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
   void dispose() {
     _name.dispose();
     _email.dispose();
-    _department.dispose();
     _rollNumber.dispose();
     _password.dispose();
     _confirmPassword.dispose();

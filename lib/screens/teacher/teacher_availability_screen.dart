@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/teacher_availability_service.dart';
@@ -48,12 +48,15 @@ class _TeacherAvailabilityScreenState extends State<TeacherAvailabilityScreen> {
         final start = saved['startMinutes'];
         final end = saved['endMinutes'];
         setState(() {
-          if (days is List)
+          if (days is List) {
             selectedDays = days.map((e) => e.toString()).toSet();
-          if (start is int)
+          }
+          if (start is int) {
             startTime = TimeOfDay(hour: start ~/ 60, minute: start % 60);
-          if (end is int)
+          }
+          if (end is int) {
             endTime = TimeOfDay(hour: end ~/ 60, minute: end % 60);
+          }
         });
       }
     } catch (error) {

@@ -60,6 +60,7 @@ class FeedbackService {
       'anonymous': item['anonymous'] == true,
       'teacherId': teacherId,
       'teacher': (item['teacher'] ?? '').toString(),
+      'courseId': (item['courseId'] ?? '').toString(),
       'course': (item['course'] ?? '').toString(),
       'rating': item['rating'],
       'comments': (item['comments'] ?? '').toString(),

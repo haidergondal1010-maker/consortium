@@ -1,11 +1,13 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
+import '../../services/course_service.dart';
 import '../../services/feedback_service.dart';
 import '../../services/user_profile_service.dart';
 
 class CourseFeedbackScreen extends StatefulWidget {
   final String studentName;
+
   const CourseFeedbackScreen({super.key, required this.studentName});
 
   @override
@@ -13,12 +15,14 @@ class CourseFeedbackScreen extends StatefulWidget {
 }
 
 class _CourseFeedbackScreenState extends State<CourseFeedbackScreen> {
-  final _form = GlobalKey<FormState>();
-  final _course = TextEditingController();
+  final _formKey = GlobalKey<FormState>();
   final _comments = TextEditingController();
   late Future<List<Map<String, dynamic>>> _teachersFuture;
+  Future<List<Map<String, dynamic>>>? _coursesFuture;
   String? _teacherId;
   String? _teacherName;
+  String? _courseId;
+  String? _courseLabel;
   int _rating = 5;
   bool _anonymous = false;
   bool _saving = false;
@@ -29,16 +33,35 @@ class _CourseFeedbackScreenState extends State<CourseFeedbackScreen> {
     _teachersFuture = UserProfileService.getTeachers();
   }
 
+  void _selectTeacher(String? id, List<Map<String, dynamic>> teachers) {
+    if (id == null) return;
+    final teacher = teachers.firstWhere(
+      (item) => item['uid'].toString() == id,
+    );
+    setState(() {
+      _teacherId = id;
+      _teacherName = teacher['name']?.toString();
+      _courseId = null;
+      _courseLabel = null;
+      _coursesFuture = CourseService.forTeacher(id);
+    });
+  }
+
   Future<void> _submit() async {
-    if (!_form.currentState!.validate() || _teacherId == null || _saving)
+    if (!_formKey.currentState!.validate() ||
+        _teacherId == null ||
+        _courseId == null ||
+        _saving) {
       return;
+    }
     setState(() => _saving = true);
     try {
       await FeedbackService.addFeedback({
         'anonymous': _anonymous,
         'teacherId': _teacherId,
         'teacher': _teacherName,
-        'course': _course.text.trim(),
+        'course': _courseLabel,
+        'courseId': _courseId,
         'rating': _rating,
         'comments': _comments.text.trim(),
       });
@@ -48,7 +71,6 @@ class _CourseFeedbackScreenState extends State<CourseFeedbackScreen> {
           content: Text('Thank you! Your feedback has been submitted.'),
         ),
       );
-      _course.clear();
       _comments.clear();
       setState(() {
         _rating = 5;
@@ -65,33 +87,6 @@ class _CourseFeedbackScreenState extends State<CourseFeedbackScreen> {
     }
   }
 
-  Widget _input(
-    String label,
-    TextEditingController controller, {
-    int? maxLength,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: TextFormField(
-        controller: controller,
-        maxLength: maxLength,
-        validator: (value) => value == null || value.trim().isEmpty
-            ? 'Please enter $label'
-            : null,
-        decoration: InputDecoration(
-          labelText: label,
-          prefixIcon: const Icon(Icons.edit_note),
-          filled: true,
-          fillColor: Colors.white,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide.none,
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -104,7 +99,7 @@ class _CourseFeedbackScreenState extends State<CourseFeedbackScreen> {
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Form(
-          key: _form,
+          key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -122,14 +117,8 @@ class _CourseFeedbackScreenState extends State<CourseFeedbackScreen> {
                 style: TextStyle(color: Colors.blueGrey),
               ),
               const SizedBox(height: 22),
-              _input('Course / Subject', _course, maxLength: 120),
-              const Padding(
-                padding: EdgeInsets.only(bottom: 8),
-                child: Text(
-                  'Instructor',
-                  style: TextStyle(fontWeight: FontWeight.w600),
-                ),
-              ),
+              const Text('Instructor', style: TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
               FutureBuilder<List<Map<String, dynamic>>>(
                 future: _teachersFuture,
                 builder: (context, snapshot) {
@@ -138,46 +127,80 @@ class _CourseFeedbackScreenState extends State<CourseFeedbackScreen> {
                   }
                   final teachers = snapshot.data ?? [];
                   if (teachers.isEmpty) {
-                    return const Text(
-                      'No active teacher accounts are available.',
-                    );
+                    return const Text('No active teacher accounts are available.');
                   }
                   return DropdownButtonFormField<String>(
                     initialValue: _teacherId,
                     decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.person_outline),
                       hintText: 'Select instructor',
                     ),
                     items: teachers
                         .map(
                           (teacher) => DropdownMenuItem<String>(
                             value: teacher['uid'].toString(),
-                            child: Text(
-                              teacher['name']?.toString() ?? 'Teacher',
-                            ),
+                            child: Text(teacher['name']?.toString() ?? 'Teacher'),
                           ),
                         )
                         .toList(),
-                    onChanged: (value) {
-                      final teacher = teachers.firstWhere(
-                        (item) => item['uid'].toString() == value,
-                      );
-                      setState(() {
-                        _teacherId = value;
-                        _teacherName = teacher['name']?.toString();
-                      });
-                    },
+                    onChanged: (value) => _selectTeacher(value, teachers),
                     validator: (value) =>
                         value == null ? 'Select an instructor.' : null,
                   );
                 },
               ),
               const SizedBox(height: 18),
+              const Text('Course', style: TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              if (_teacherId == null)
+                const Text('Select an instructor to see their courses.')
+              else
+                FutureBuilder<List<Map<String, dynamic>>>(
+                  future: _coursesFuture,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return const LinearProgressIndicator();
+                    }
+                    final courses = snapshot.data ?? [];
+                    if (courses.isEmpty) {
+                      return const Text(
+                        'This teacher has no active courses assigned.',
+                      );
+                    }
+                    return DropdownButtonFormField<String>(
+                      key: ValueKey(_teacherId),
+                      initialValue: _courseId,
+                      decoration: const InputDecoration(hintText: 'Select course'),
+                      items: courses
+                          .map(
+                            (course) => DropdownMenuItem<String>(
+                              value: course['id'].toString(),
+                              child: Text(
+                                '${course['code']} — ${course['title']}',
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value == null) return;
+                        final course = courses.firstWhere(
+                          (item) => item['id'].toString() == value,
+                        );
+                        setState(() {
+                          _courseId = value;
+                          _courseLabel =
+                              '${course['code']} — ${course['title']}';
+                        });
+                      },
+                      validator: (value) =>
+                          value == null ? 'Select a course.' : null,
+                    );
+                  },
+                ),
+              const SizedBox(height: 18),
               const Text(
                 'Overall rating',
                 style: TextStyle(color: navy, fontWeight: FontWeight.w600),
               ),
-              const SizedBox(height: 8),
               Row(
                 children: List.generate(
                   5,
@@ -191,24 +214,16 @@ class _CourseFeedbackScreenState extends State<CourseFeedbackScreen> {
                   ),
                 ),
               ),
-              Text(
-                '$_rating out of 5',
-                style: const TextStyle(color: Colors.blueGrey),
-              ),
+              Text('$_rating out of 5',
+                  style: const TextStyle(color: Colors.blueGrey)),
               const SizedBox(height: 12),
               TextFormField(
                 controller: _comments,
                 maxLines: 4,
                 maxLength: 1000,
-                decoration: InputDecoration(
+                decoration: const InputDecoration(
                   labelText: 'Comments (optional)',
                   alignLabelWithHint: true,
-                  filled: true,
-                  fillColor: Colors.white,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
-                  ),
                 ),
               ),
               CheckboxListTile(
@@ -219,7 +234,6 @@ class _CourseFeedbackScreenState extends State<CourseFeedbackScreen> {
                 title: const Text('Submit anonymously'),
                 controlAffinity: ListTileControlAffinity.leading,
               ),
-              const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
                 height: 50,
@@ -233,7 +247,7 @@ class _CourseFeedbackScreenState extends State<CourseFeedbackScreen> {
               ),
               const SizedBox(height: 12),
               const Text(
-                'Anonymous mode hides your displayed name from the teacher. Authorized administrators can still identify submissions for moderation.',
+                'Anonymous mode hides your displayed name from the teacher. Authorized administrators can still identify submissions.',
                 style: TextStyle(color: Colors.blueGrey, fontSize: 12),
               ),
             ],
@@ -245,7 +259,6 @@ class _CourseFeedbackScreenState extends State<CourseFeedbackScreen> {
 
   @override
   void dispose() {
-    _course.dispose();
     _comments.dispose();
     super.dispose();
   }

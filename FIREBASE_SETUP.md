@@ -10,7 +10,7 @@ From the project root:
 flutter pub get
 ```
 
-This installs Firebase Core, Authentication, Firestore, and Cloud Functions for Flutter.
+This Spark-plan edition uses Firebase Core, Authentication, and Cloud Firestore. It does not use Cloud Functions.
 
 ## 2. Firestore collection layout
 
@@ -22,6 +22,9 @@ The app uses these collections:
 - `Meetings/{meetingId}` — student meeting requests assigned to a teacher.
 - `Feedback/{feedbackId}` — course/instructor feedback.
 - `TeacherAvailability/{teacherUid}` — a teacher's available days and hours.
+- `Courses/{courseId}` — HOD-managed course catalogue with `teacherIds` UID assignments.
+- `TimetableImports/{session_semester}` and `TimetableEntries/{entryId}` — imported timetable metadata and class rows.
+- `StudentRollNumbers/{normalizedRoll}` — server-managed unique roll-number reservations.
 
 Do not rename `Users` to `users`: Firestore collection names are case-sensitive, and the current project already uses `Users`.
 
@@ -59,39 +62,27 @@ firebase.cmd deploy --only firestore:rules,firestore:indexes
 
 Check that the deployed rules are published before testing student registration or Firestore writes.
 
-## 5. Deploy the trusted teacher-account functions
+## 5. Teacher account creation on the Spark plan
 
-Teacher accounts are created by Firebase Admin SDK on the server, not by the mobile client. The HOD callable functions verify the caller's `Users/{uid}` profile has role `hod` and active status.
+Cloud Functions are not used because deploying them requires the Blaze plan. The HOD creates a teacher login through a secondary Firebase Authentication app instance. The HOD remains signed in to the primary app. The teacher profile is written to `Users/{teacherUid}` with role `teacher` and active status. The teacher password is used only by Firebase Authentication and is never stored in Firestore.
 
-The Functions project uses Node.js 22. Install and build it from the `functions` folder:
+This client-side approach requires Email/Password authentication to be enabled. The HOD must already have a `Users/{hodUid}` profile with `role: hod` and `status: active`. See `POPUP_AND_TEACHER_SETUP.md` and `SPARK_PLAN_SETUP.md`.
 
-```powershell
-cd functions
-npm.cmd install
-npm.cmd run build
-cd ..
-```
+## 6. Student self-registration and HOD approval
 
-Deploy the functions:
+The registration form collects full name, semester, roll number, email, and password. It creates a Firebase Authentication account and a restricted `Users/{uid}` profile with `role: student` and `status: unverified`. A verification email is sent. After verifying the address, the student signs in again; the app submits the verified application through Firestore writes protected by Security Rules and reserves the roll number atomically with the profile transition. The profile then becomes `pending` and appears under HOD → Student Applications.
 
-```powershell
-firebase.cmd deploy --only functions
-```
+The HOD can approve or reject the application. Approval sets the profile to `active` and enables the Auth account. Rejection sets the profile to `rejected` and disables sign-in. Firestore rules prevent a client from promoting its own profile to pending or active. Existing active student accounts are not automatically migrated and remain active.
 
-**Billing note:** Deploying Cloud Functions requires the Firebase project to use the Blaze (pay-as-you-go) plan. Review Firebase pricing and enable billing only with the project owner's approval. Firestore rules deployment and ordinary Firebase Authentication/Firestore usage do not require deploying these functions.
+The first HOD account is created manually by the project owner in Firebase Console. An active HOD can create teacher logins directly from the app using the Spark-compatible secondary-authentication flow. No Cloud Functions are deployed.
 
-After deployment, sign in to the app with the first HOD account. The HOD Dashboard will show **Teacher Accounts**. The HOD can create a teacher by entering name, email, and department. The backend creates the Auth user with a random temporary password. The teacher then uses **Forgot password?** on the login screen to set a private password. The HOD can disable or reactivate teacher accounts from the same screen.
+## 6.1 Courses and timetable import
 
-Only an HOD can call these functions. They cannot create another HOD account.
+Use HOD → Courses to create/edit/delete courses and assign one or more active teachers. Course-to-teacher relationships are stored as teacher UID values in `teacherIds`. The student feedback form loads courses dynamically after a teacher is selected.
 
-## 6. Student self-registration
+Use HOD → Import Timetable to select a CSV file. Required columns are `Session, Semester, Day, Course Code, Course Title, Credit Hours, Students, Teacher, Start Time, End Time, Room`. Import one session/semester per file. The importer validates all rows against active teacher accounts. Existing courses must match their CSV title and credit hours and already include the listed teacher. Missing courses are previewed and created automatically from the CSV during the same atomic batch as timetable entries. Unknown teachers and invalid rows are rejected; no changes are saved unless the complete file is valid. Re-importing a session/semester requires explicit replacement confirmation.
 
-The login page now has **Create student account**. Registration creates:
-
-1. A Firebase Authentication user.
-2. A `Users/{newUid}` Firestore profile with `role: student` and `status: active`.
-
-The role is hard-coded by the registration service and enforced by Firestore rules. The registration form does not accept a role field. A verification email is sent, but this starter flow does not yet block sign-in pending verification. The first HOD account is created manually by the project owner in Firebase Console. An active HOD can create and disable/reactivate Teacher accounts through the callable Cloud Functions. The teacher receives no password from the HOD; the teacher uses Forgot password on the sign-in screen to set a private password. If your university requires a specific email domain or student-number/roster verification, configure that policy before public rollout; this starter implementation validates email format but does not know the university's approved domain or student roster.
+See `FEATURES_SETUP.md` for the full CSV example, validation behavior, and combined deployment commands.
 
 ## 7. Data migration notes
 
@@ -105,8 +96,8 @@ Old data that existed only in a device's SharedPreferences is **not automaticall
 2. Deploy `firestore.rules`.
 3. Run the app and register a new student.
 4. Confirm Authentication contains the student and Firestore has `Users/{studentUid}` with role `student`.
-5. Sign in as the HOD after deploying Functions; create a teacher.
-6. Use Forgot Password with the teacher email, set the teacher's password, and sign in as the teacher.
+5. Sign in as the HOD and create a teacher from HOD → Teacher Accounts, entering the teacher password.
+6. Sign out and sign in as the teacher using the credentials created by the HOD.
 7. As the student, submit a lab request, meeting request, and feedback.
 8. Confirm the HOD and assigned teacher see only the records authorized for their role.
 9. Add initial resources from the HOD's Resource Tracking screen.
