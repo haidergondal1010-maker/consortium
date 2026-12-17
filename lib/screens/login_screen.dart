@@ -1,8 +1,12 @@
+import '../widgets/popup.dart';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../app_colors.dart';
+import '../services/class_notification_service.dart';
+import '../services/back_navigation_service.dart';
 import 'auth/student_registration_screen.dart';
 import 'student/student_dashboard.dart';
 import 'teacher/teacher_dashboard.dart';
@@ -23,9 +27,10 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isLoading = false;
 
   void _showMessage(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    if (!mounted) {
+      return;
+    }
+    showPopup(context, SnackBar(content: Text(message)));
   }
 
   Future<void> _signIn() async {
@@ -38,8 +43,9 @@ class _LoginScreenState extends State<LoginScreen> {
         password: _passwordController.text,
       );
       final user = credential.user;
-      if (user == null)
+      if (user == null) {
         throw StateError('Unable to identify the signed-in user.');
+      }
 
       // Keep the existing Firebase collection name: capital U in `Users`.
       final profileSnapshot = await FirebaseFirestore.instance
@@ -56,9 +62,26 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       final profile = profileSnapshot.data()!;
+      if (profile['role'] == 'student' &&
+          ['pending', 'unverified'].contains(profile['status'])) {
+        await FirebaseAuth.instance.signOut();
+        _showMessage(
+          'Your registration is awaiting HOD approval. You can sign in after it is approved.',
+        );
+        return;
+      }
+      if (profile['role'] == 'student' && profile['status'] == 'rejected') {
+        await FirebaseAuth.instance.signOut();
+        _showMessage(
+          'Your student application was rejected. Contact the HOD for assistance.',
+        );
+        return;
+      }
       if ((profile['status'] ?? 'active') != 'active') {
         await FirebaseAuth.instance.signOut();
-        _showMessage('This account is disabled. Contact the HOD.');
+        _showMessage(
+          'This account is disabled. Contact the HOD to restore access.',
+        );
         return;
       }
 
@@ -90,6 +113,13 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       if (!mounted) return;
+      // Already-enabled reminders are recalculated from the latest timetable.
+      try {
+        await ClassNotificationService.syncForCurrentUser();
+      } catch (_) {
+        /* Login must remain available if reminders fail. */
+      }
+      if (!mounted) return;
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => destination),
@@ -97,23 +127,39 @@ class _LoginScreenState extends State<LoginScreen> {
     } on FirebaseAuthException catch (error) {
       final message = switch (error.code) {
         'invalid-email' => 'Please enter a valid email address.',
-        'invalid-credential' ||
-        'invalid-login-credentials' ||
-        'wrong-password' ||
-        'user-not-found' => 'Incorrect email or password.',
-        'user-disabled' => 'This account has been disabled.',
-        'too-many-requests' => 'Too many attempts. Please try again later.',
-        'operation-not-allowed' => 'Email/password sign-in is not enabled.',
+        'invalid-credential' || 'invalid-login-credentials' =>
+          'Incorrect email or password. Check your credentials and try again.',
+        'wrong-password' => 'The password you entered is incorrect.',
+        'user-not-found' => 'No account exists with this email address.',
+        'user-disabled' => 'This account has been disabled. Contact the HOD.',
+        'too-many-requests' =>
+          'Too many failed attempts. Wait a while before trying again.',
+        'operation-not-allowed' =>
+          'Email/password sign-in is not enabled for this Firebase project.',
+        'account-exists-with-different-credential' => 'An account already exists with this email using a different sign-in method.',
+        'credential-already-in-use' =>
+          'These credentials are already linked to another account.',
         'network-request-failed' =>
-          'Check your internet connection and try again.',
+          'Unable to reach Firebase. Check your internet connection.',
+        'invalid-api-key' =>
+          'The app Firebase configuration is invalid. Contact the developer.',
+        'app-not-authorized' =>
+          'This app is not authorized in the Firebase project.',
         _ => error.message ?? 'Login failed. Please try again.',
       };
       _showMessage(message);
     } on FirebaseException catch (error) {
       await FirebaseAuth.instance.signOut();
-      _showMessage(
-        'Could not load your profile: ${error.message ?? error.code}',
-      );
+      final message = switch (error.code) {
+        'permission-denied' =>
+          'You do not have permission to access this account. Contact the HOD.',
+        'unavailable' => 'The server is temporarily unavailable. Check your connection and try again.',
+        'deadline-exceeded' => 'The request timed out. Please try again.',
+        'not-found' =>
+          'Your account profile could not be found. Contact the HOD.',
+        _ => 'Could not load your profile: ${error.message ?? error.code}',
+      };
+      _showMessage(message);
     } catch (error) {
       _showMessage('Something went wrong: $error');
     } finally {
@@ -152,161 +198,169 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const SizedBox(height: 20),
-                    Align(
-                      alignment: Alignment.center,
-                      child: Image.asset(
-                        'assets/branding/consortium_mark.png',
-                        width: 154,
-                        height: 154,
-                        fit: BoxFit.contain,
-                        semanticLabel: 'Consortium academic mark',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    const Text(
-                      'CONSORTIUM',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 27,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 2.0,
-                        color: navy,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    const Text(
-                      'Academic Collaboration Platform',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        letterSpacing: 0.35,
-                        color: Colors.blueGrey,
-                      ),
-                    ),
-                    const SizedBox(height: 34),
-                    const Text(
-                      'Welcome back',
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Sign in with your university account.',
-                      style: TextStyle(color: Colors.blueGrey),
-                    ),
-                    const SizedBox(height: 24),
-                    const Text(
-                      'Email address',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                        hintText: 'Enter your university email',
-                        prefixIcon: Icon(Icons.mail_outline),
-                      ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty)
-                          return 'Please enter your email';
-                        if (!value.contains('@') || !value.contains('.'))
-                          return 'Enter a valid email address';
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 20),
-                    const Text(
-                      'Password',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      controller: _passwordController,
-                      obscureText: _hidePassword,
-                      decoration: InputDecoration(
-                        hintText: 'Enter your password',
-                        prefixIcon: const Icon(Icons.lock_outline),
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            _hidePassword
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                          ),
-                          onPressed: () =>
-                              setState(() => _hidePassword = !_hidePassword),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) BackNavigationService.sendToBackground();
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 20),
+                      Align(
+                        alignment: Alignment.center,
+                        child: Image.asset(
+                          'assets/branding/consortium_mark.png',
+                          width: 154,
+                          height: 154,
+                          fit: BoxFit.contain,
+                          semanticLabel: 'Consortium academic mark',
                         ),
                       ),
-                      validator: (value) => value == null || value.isEmpty
-                          ? 'Please enter your password'
-                          : null,
-                    ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: _isLoading ? null : _resetPassword,
-                        child: const Text('Forgot password?'),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'CONSORTIUM',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 27,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 2.0,
+                          color: navy,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      height: 52,
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: navy,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                      const SizedBox(height: 5),
+                      const Text(
+                        'Academic Collaboration Platform',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: 0.35,
+                          color: Colors.blueGrey,
+                        ),
+                      ),
+                      const SizedBox(height: 34),
+                      const Text(
+                        'Welcome back',
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Sign in with your university account.',
+                        style: TextStyle(color: Colors.blueGrey),
+                      ),
+                      const SizedBox(height: 24),
+                      const Text(
+                        'Email address',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        controller: _emailController,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: const InputDecoration(
+                          hintText: 'Enter your university email',
+                          prefixIcon: Icon(Icons.mail_outline),
+                        ),
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return 'Please enter your email';
+                          }
+                          if (!value.contains('@') || !value.contains('.')) {
+                            return 'Enter a valid email address';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 20),
+                      const Text(
+                        'Password',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        controller: _passwordController,
+                        obscureText: _hidePassword,
+                        decoration: InputDecoration(
+                          hintText: 'Enter your password',
+                          prefixIcon: const Icon(Icons.lock_outline),
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              _hidePassword
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                            onPressed: () =>
+                                setState(() => _hidePassword = !_hidePassword),
                           ),
                         ),
-                        onPressed: _isLoading ? null : _signIn,
-                        child: _isLoading
-                            ? const SizedBox(
-                                height: 22,
-                                width: 22,
-                                child: CircularProgressIndicator(
-                                  color: Colors.white,
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Text(
-                                'Sign in',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
+                        validator: (value) => value == null || value.isEmpty
+                            ? 'Please enter your password'
+                            : null,
                       ),
-                    ),
-                    const SizedBox(height: 14),
-                    OutlinedButton.icon(
-                      onPressed: _isLoading ? null : _openRegistration,
-                      icon: const Icon(Icons.person_add_alt_1),
-                      label: const Text('Create student account'),
-                    ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Students can register here. Teacher and HOD accounts are provisioned by an authorized HOD.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: Colors.blueGrey),
-                    ),
-                    const SizedBox(height: 20),
-                  ],
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _isLoading ? null : _resetPassword,
+                          child: const Text('Forgot password?'),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        height: 52,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: navy,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: _isLoading ? null : _signIn,
+                          child: _isLoading
+                              ? const SizedBox(
+                                  height: 22,
+                                  width: 22,
+                                  child: CircularProgressIndicator(
+                                    color: Colors.white,
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Text(
+                                  'Sign in',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      OutlinedButton.icon(
+                        onPressed: _isLoading ? null : _openRegistration,
+                        icon: const Icon(Icons.person_add_alt_1),
+                        label: const Text('Create student account'),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Students can register here. Teacher and HOD accounts are provisioned by an authorized HOD.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12, color: Colors.blueGrey),
+                      ),
+                      const SizedBox(height: 20),
+                    ],
+                  ),
                 ),
               ),
             ),

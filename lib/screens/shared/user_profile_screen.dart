@@ -1,4 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import '../../widgets/popup.dart';
+
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/user_profile_service.dart';
@@ -44,9 +46,10 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _loading = false);
-      ScaffoldMessenger.of(
+      showPopup(
         context,
-      ).showSnackBar(SnackBar(content: Text('Could not load profile: $error')));
+        SnackBar(content: Text('Could not load profile: $error')),
+      );
     }
   }
 
@@ -54,17 +57,16 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     if (!_formKey.currentState!.validate() || _saving) return;
     setState(() => _saving = true);
     try {
-      await UserProfileService.updateMyProfile(
-        name: _name.text,
-        department: _department.text,
-      );
+      await UserProfileService.updateMyProfile(department: _department.text);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      showPopup(
+        context,
         const SnackBar(content: Text('Profile saved to the cloud.')),
       );
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        showPopup(
+          context,
           SnackBar(content: Text('Could not save profile: $error')),
         );
       }
@@ -146,7 +148,12 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                       ),
                     ),
                     const SizedBox(height: 20),
-                    _field('Full name', _name, Icons.person_outline),
+                    _field(
+                      'Full name',
+                      _name,
+                      Icons.person_outline,
+                      readOnly: true,
+                    ),
                     _field('Department', _department, Icons.school_outlined),
                     _field(
                       'Email address',
@@ -175,7 +182,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                     ),
                     const SizedBox(height: 14),
                     const Text(
-                      'Your profile details are synchronized with your Consortium account. Profile pictures remain stored on this device.',
+                      'Your name is managed by the HOD. You can update your department and profile picture here.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: Colors.blueGrey, fontSize: 12),
                     ),

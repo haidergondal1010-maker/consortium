@@ -1,4 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import '../../widgets/popup.dart';
+
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/meeting_service.dart';
@@ -6,9 +8,14 @@ import '../../services/lab_request_service.dart';
 import '../../services/logout_service.dart';
 import 'meeting_request_screen.dart';
 import 'lab_requests_screen.dart';
-import 'profile_screen.dart';
+import '../shared/settings_screen.dart';
+import '../shared/meeting_history_screen.dart';
+import '../../services/back_navigation_service.dart';
+import '../../services/class_notification_service.dart';
 import 'course_feedback_screen.dart';
 import '../shared/resources_screen.dart';
+import '../shared/timetable_screen.dart';
+import '../../widgets/today_schedule_preview.dart';
 
 class StudentDashboard extends StatefulWidget {
   final String studentName;
@@ -18,72 +25,157 @@ class StudentDashboard extends StatefulWidget {
   State<StudentDashboard> createState() => _StudentDashboardState();
 }
 
-class _StudentDashboardState extends State<StudentDashboard> {
+class _StudentDashboardState extends State<StudentDashboard>
+    with WidgetsBindingObserver {
   List<Map<String, dynamic>> pendingRequests = [];
   String get studentName => widget.studentName;
   int _selectedIndex = 0;
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showPopup(context, SnackBar(content: Text(message)));
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _syncClassReminders();
+  }
+
+  Future<void> _syncClassReminders() async {
+    try {
+      await ClassNotificationService.syncForCurrentUser();
+    } catch (error) {
+      debugPrint('Student class reminder sync failed: $error');
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _syncClassReminders();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
+    final pages = <Widget>[
       _buildHomePage(),
       _buildMeetingsPage(),
+      const TimetableScreen(),
       const ResourcesScreen(),
-      StudentProfileScreen(studentName: studentName),
+      SettingsScreen(role: 'Student', displayName: studentName),
     ];
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Student Dashboard'),
-        backgroundColor: navy,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        actions: [
-          IconButton(
-            tooltip: 'Log out',
-            onPressed: () => confirmLogout(context),
-            icon: const Icon(Icons.logout),
-          ),
-          const SizedBox(width: 8),
-        ],
+    final landscape =
+        MediaQuery.of(context).orientation == Orientation.landscape &&
+        MediaQuery.of(context).size.width > 600;
+    final destinations = const [
+      (Icons.home_outlined, Icons.home_rounded, 'Home'),
+      (Icons.calendar_month_outlined, Icons.calendar_month_rounded, 'Meetings'),
+      (
+        Icons.calendar_view_week_outlined,
+        Icons.calendar_month_rounded,
+        'Timetable',
       ),
-      body: SafeArea(child: pages[_selectedIndex]),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: (index) {
-          setState(() {
-            _selectedIndex = index;
-          });
-        },
-        backgroundColor: Colors.white,
-        indicatorColor: const Color(0xFFDCE6F5),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded),
-            label: 'Home',
+      (Icons.devices_outlined, Icons.devices_rounded, 'Resources'),
+      (Icons.settings_outlined, Icons.settings_rounded, 'Settings'),
+    ];
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) BackNavigationService.sendToBackground();
+      },
+      child: Scaffold(
+        appBar: (_selectedIndex == 2 || _selectedIndex == 3)
+            ? null
+            : AppBar(
+                title: Text(
+                  [
+                    'Student Dashboard',
+                    'Meetings',
+                    'Timetable',
+                    'Resources',
+                    'Settings',
+                  ][_selectedIndex],
+                ),
+                backgroundColor: navy,
+                foregroundColor: Colors.white,
+                actions: [
+                  IconButton(
+                    tooltip: 'Log out',
+                    onPressed: () => confirmLogout(context),
+                    icon: const Icon(Icons.logout),
+                  ),
+                ],
+              ),
+        body: SafeArea(
+          child: Row(
+            children: [
+              if (landscape)
+                NavigationRail(
+                  selectedIndex: _selectedIndex,
+                  onDestinationSelected: (index) =>
+                      setState(() => _selectedIndex = index),
+                  labelType: NavigationRailLabelType.none,
+                  backgroundColor: Colors.white,
+                  leading: Padding(
+                    padding: const EdgeInsets.only(top: 10, bottom: 8),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CircleAvatar(
+                          radius: 22,
+                          backgroundColor: navy,
+                          child: Image.asset(
+                            'assets/branding/consortium_icon_foreground.png',
+                            width: 31,
+                            height: 31,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        const SizedBox(width: 40, child: Divider()),
+                      ],
+                    ),
+                  ),
+                  destinations: destinations
+                      .map(
+                        (d) => NavigationRailDestination(
+                          icon: Icon(d.$1),
+                          selectedIcon: Icon(d.$2),
+                          label: Text(d.$3),
+                        ),
+                      )
+                      .toList(),
+                ),
+              Expanded(
+                child: IndexedStack(index: _selectedIndex, children: pages),
+              ),
+            ],
           ),
-          NavigationDestination(
-            icon: Icon(Icons.calendar_month_outlined),
-            selectedIcon: Icon(Icons.calendar_month_rounded),
-            label: 'Meetings',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.devices_outlined),
-            selectedIcon: Icon(Icons.devices_rounded),
-            label: 'Resources',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person_rounded),
-            label: 'Profile',
-          ),
-        ],
+        ),
+        bottomNavigationBar: landscape
+            ? null
+            : NavigationBar(
+                selectedIndex: _selectedIndex,
+                onDestinationSelected: (index) =>
+                    setState(() => _selectedIndex = index),
+                backgroundColor: Colors.white,
+                indicatorColor: const Color(0xFFDCE6F5),
+                destinations: destinations
+                    .map(
+                      (d) => NavigationDestination(
+                        icon: Icon(d.$1),
+                        selectedIcon: Icon(d.$2),
+                        label: d.$3,
+                      ),
+                    )
+                    .toList(),
+              ),
       ),
     );
   }
@@ -134,7 +226,9 @@ class _StudentDashboardState extends State<StudentDashboard> {
             ],
           ),
 
-          const SizedBox(height: 26),
+          const SizedBox(height: 22),
+          const TodaySchedulePreview(),
+          const SizedBox(height: 12),
 
           // QUICK ACTIONS
           const Text(
@@ -565,6 +659,16 @@ class _StudentDashboardState extends State<StudentDashboard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              OutlinedButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const MeetingHistoryScreen(),
+                  ),
+                ),
+                icon: const Icon(Icons.history),
+                label: const Text('View meeting history'),
+              ),
               const Text(
                 'My Meetings',
                 style: TextStyle(
@@ -766,43 +870,6 @@ class _StudentDashboardState extends State<StudentDashboard> {
             ],
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildPlaceholderPage(
-    IconData icon,
-    String title,
-    String description,
-  ) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(30),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            CircleAvatar(
-              radius: 38,
-              backgroundColor: const Color(0xFFE0E8F5),
-              child: Icon(icon, size: 38, color: navy),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 23,
-                fontWeight: FontWeight.bold,
-                color: navy,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              description,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.blueGrey, fontSize: 14),
-            ),
-          ],
-        ),
       ),
     );
   }

@@ -1,5 +1,8 @@
+import '../../widgets/popup.dart';
+
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/auth_service.dart';
@@ -16,8 +19,9 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _email = TextEditingController();
-  final _department = TextEditingController();
+  String? _semester = '1st';
   final _rollNumber = TextEditingController();
+  final _session = TextEditingController();
   final _password = TextEditingController();
   final _confirmPassword = TextEditingController();
   bool _hidePassword = true;
@@ -26,8 +30,7 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
 
   void _message(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showPopup(context, SnackBar(content: Text(message)));
   }
 
   Future<void> _register() async {
@@ -39,19 +42,21 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
         name: _name.text,
         email: _email.text,
         password: _password.text,
-        department: _department.text,
+        semester: _semester!,
         rollNumber: _rollNumber.text,
+        session: _session.text,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      await showPopup(
+        context,
         const SnackBar(
           content: Text(
-            'Student account created. You can now sign in with your email and password.',
+            'Registration submitted. Your account is pending HOD approval. You can sign in once approved.',
           ),
           duration: Duration(seconds: 5),
         ),
       );
-      Navigator.pop(context);
+      if (mounted) Navigator.pop(context);
     } on FirebaseAuthException catch (error) {
       final message = switch (error.code) {
         'email-already-in-use' => 'An account already exists for this email.',
@@ -61,6 +66,15 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
         'network-request-failed' =>
           'Check your internet connection and try again.',
         _ => error.message ?? 'Registration failed. Please try again.',
+      };
+      _message(message);
+    } on FirebaseException catch (error) {
+      final message = switch (error.code) {
+        'permission-denied' || 'already-exists' => 'This roll number may already be registered, or the registration was blocked by Firebase security rules. Check the roll number or contact the HOD.',
+        'unavailable' || 'network-request-failed' => 'Firebase is unavailable. Check your internet connection and try again.',
+        'resource-exhausted' =>
+          'The service is temporarily busy. Try again later.',
+        _ => 'Could not save your registration: ${error.message ?? error.code}',
       };
       _message(message);
     } catch (error) {
@@ -100,7 +114,7 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
                     ),
                     const SizedBox(height: 6),
                     const Text(
-                      'Student registration automatically creates your login and profile. Teacher and HOD accounts are created by an authorized HOD.',
+                      'Register with your university details. Your account will become available after the HOD approves your application.',
                       style: TextStyle(color: Colors.blueGrey, height: 1.4),
                     ),
                     const SizedBox(height: 24),
@@ -117,18 +131,43 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
                       keyboardType: TextInputType.emailAddress,
                       maxLength: 254,
                     ),
+                    DropdownButtonFormField<String>(
+                      initialValue: _semester,
+                      decoration: const InputDecoration(labelText: 'Semester'),
+                      items:
+                          const [
+                                '1st',
+                                '2nd',
+                                '3rd',
+                                '4th',
+                                '5th',
+                                '6th',
+                                '7th',
+                                '8th',
+                              ]
+                              .map(
+                                (v) =>
+                                    DropdownMenuItem(value: v, child: Text(v)),
+                              )
+                              .toList(),
+                      onChanged: (v) => setState(() => _semester = v),
+                      validator: (v) =>
+                          v == null ? 'Select your semester.' : null,
+                    ),
+                    const SizedBox(height: 16),
                     _field(
-                      _department,
-                      'Department',
-                      Icons.school_outlined,
-                      maxLength: 100,
+                      _session,
+                      'Academic session (optional, e.g. 2024-2028)',
+                      Icons.groups_outlined,
+                      maxLength: 40,
+                      required: false,
                     ),
                     _field(
                       _rollNumber,
-                      'Roll number (optional)',
+                      'Roll number',
                       Icons.badge_outlined,
-                      required: false,
                       maxLength: 40,
+                      isRollNumber: true,
                     ),
                     TextFormField(
                       controller: _password,
@@ -209,6 +248,7 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
     IconData icon, {
     bool required = true,
     int? maxLength,
+    bool isRollNumber = false,
     TextInputType keyboardType = TextInputType.text,
   }) {
     return Padding(
@@ -230,6 +270,11 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
               (!value.contains('@') || !value.contains('.'))) {
             return 'Enter a valid email address.';
           }
+          if (isRollNumber &&
+              value != null &&
+              !RegExp(r'^[A-Za-z0-9_-]{1,40}$').hasMatch(value.trim())) {
+            return 'Use only letters, numbers, hyphens, or underscores.';
+          }
           return null;
         },
       ),
@@ -240,8 +285,8 @@ class _StudentRegistrationScreenState extends State<StudentRegistrationScreen> {
   void dispose() {
     _name.dispose();
     _email.dispose();
-    _department.dispose();
     _rollNumber.dispose();
+    _session.dispose();
     _password.dispose();
     _confirmPassword.dispose();
     super.dispose();

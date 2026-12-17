@@ -1,4 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import '../../widgets/popup.dart';
+
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/lab_request_service.dart';
@@ -21,6 +23,13 @@ class _HodLabRequestsScreenState extends State<HodLabRequestsScreen> {
   String _selectedFilter = 'Pending';
   late Future<List<Map<String, dynamic>>> _requestsFuture;
   bool _isUpdating = false;
+  final TextEditingController _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -86,8 +95,7 @@ class _HodLabRequestsScreenState extends State<HodLabRequestsScreen> {
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showPopup(context, SnackBar(content: Text(message)));
   }
 
   Color _statusColor(String status) {
@@ -144,11 +152,22 @@ class _HodLabRequestsScreenState extends State<HodLabRequestsScreen> {
                 .where((request) => request['status'] == 'Rejected')
                 .length;
 
-            final visibleRequests = _selectedFilter == 'All'
-                ? requests
-                : requests
-                      .where((request) => request['status'] == _selectedFilter)
-                      .toList();
+            final query = _searchController.text.trim().toLowerCase();
+            final visibleRequests = requests.where((request) {
+              final statusMatches =
+                  _selectedFilter == 'All' ||
+                  request['status'] == _selectedFilter;
+              final searchable = [
+                'student',
+                'studentEmail',
+                'lab',
+                'course',
+                'purpose',
+                'date',
+              ].map((key) => '${request[key] ?? ''}').join(' ').toLowerCase();
+              return statusMatches &&
+                  (query.isEmpty || searchable.contains(query));
+            }).toList();
 
             return ListView(
               padding: const EdgeInsets.all(20),
@@ -228,6 +247,15 @@ class _HodLabRequestsScreenState extends State<HodLabRequestsScreen> {
                         ),
                       );
                     }).toList(),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _searchController,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Search student, lab, course or reason',
                   ),
                 ),
                 const SizedBox(height: 16),

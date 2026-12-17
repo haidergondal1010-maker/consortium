@@ -1,4 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import '../../widgets/popup.dart';
+
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/user_profile_service.dart';
@@ -18,10 +20,9 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
     text: widget.studentName,
   );
   final _roll = TextEditingController();
-  final _department = TextEditingController();
+  final _semester = TextEditingController();
   final _email = TextEditingController();
   bool _loading = true;
-  bool _saving = false;
 
   @override
   void initState() {
@@ -36,40 +37,17 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
       setState(() {
         _name.text = (profile['name'] ?? widget.studentName).toString();
         _roll.text = (profile['rollNumber'] ?? '').toString();
-        _department.text = (profile['department'] ?? '').toString();
+        _semester.text = (profile['semester'] ?? '').toString();
         _email.text = (profile['email'] ?? '').toString();
         _loading = false;
       });
     } catch (error) {
       if (!mounted) return;
       setState(() => _loading = false);
-      ScaffoldMessenger.of(
+      showPopup(
         context,
-      ).showSnackBar(SnackBar(content: Text('Could not load profile: $error')));
-    }
-  }
-
-  Future<void> _save() async {
-    if (!_form.currentState!.validate() || _saving) return;
-    setState(() => _saving = true);
-    try {
-      await UserProfileService.updateMyProfile(
-        name: _name.text,
-        rollNumber: _roll.text,
-        department: _department.text,
+        SnackBar(content: Text('Could not load profile: $error')),
       );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Profile saved to the cloud.')),
-      );
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not save profile: $error')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -145,14 +123,26 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
                     ),
                   ),
                   const SizedBox(height: 20),
-                  _field('Full name', _name, Icons.person_outline),
+                  _field(
+                    'Full name',
+                    _name,
+                    Icons.person_outline,
+                    readOnly: true,
+                  ),
                   _field(
                     'Roll number',
                     _roll,
                     Icons.badge_outlined,
+                    readOnly: true,
                     required: false,
                   ),
-                  _field('Department', _department, Icons.school_outlined),
+                  _field(
+                    'Semester',
+                    _semester,
+                    Icons.school_outlined,
+                    readOnly: true,
+                    required: false,
+                  ),
                   _field(
                     'Email address',
                     _email,
@@ -160,24 +150,10 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
                     readOnly: true,
                   ),
                   const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: FilledButton.icon(
-                      onPressed: _saving ? null : _save,
-                      style: FilledButton.styleFrom(backgroundColor: navy),
-                      icon: const Icon(Icons.save_outlined),
-                      label: _saving
-                          ? const SizedBox(
-                              height: 18,
-                              width: 18,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : const Text('Save Profile'),
-                    ),
+                  const Text(
+                    'Your name, roll number and semester are managed by the HOD.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.blueGrey, fontSize: 12),
                   ),
                   const SizedBox(height: 12),
                   const Text(
@@ -195,7 +171,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> {
   void dispose() {
     _name.dispose();
     _roll.dispose();
-    _department.dispose();
+    _semester.dispose();
     _email.dispose();
     super.dispose();
   }

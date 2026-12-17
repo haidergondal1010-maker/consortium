@@ -15,10 +15,6 @@ android/local.properties
 android/.gradle/
 android/.kotlin/
 
-# Node / Firebase Functions
-functions/node_modules/
-functions/lib/
-functions/*.log
 
 # IDE / OS
 .idea/
@@ -28,3 +24,9 @@ Thumbs.db
 
 # Firebase local state
 .firebase/
+# Credentials and local environment files
+.env
+.env.*
+!.env.example
+*serviceAccount*.json
+firebase-adminsdk*.json

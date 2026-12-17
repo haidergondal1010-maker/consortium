@@ -1,5 +1,7 @@
-import 'package:cloud_functions/cloud_functions.dart';
-import 'package:material_ui/material_ui.dart';
+import '../../widgets/popup.dart';
+
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/account_management_service.dart';
@@ -17,6 +19,8 @@ class _TeacherAccountManagementScreenState
     extends State<TeacherAccountManagementScreen> {
   late Future<List<Map<String, dynamic>>> _teachersFuture;
   bool _working = false;
+  String _statusFilter = 'All';
+  final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
@@ -28,36 +32,104 @@ class _TeacherAccountManagementScreenState
     _teachersFuture = UserProfileService.getTeachers(includeDisabled: true);
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   void _message(String value) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
+    showPopup(context, SnackBar(content: Text(value)));
   }
 
   Future<void> _addTeacher() async {
     final formKey = GlobalKey<FormState>();
-    final name = TextEditingController();
-    final email = TextEditingController();
-    final department = TextEditingController();
+    var name = '';
+    var email = '';
+    var department = '';
+    var password = '';
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Create teacher account'),
-        content: Form(
-          key: formKey,
+        content: SizedBox(
+          width: 440,
           child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _input(name, 'Full name', maxLength: 100),
-                _input(email, 'Email address', email: true, maxLength: 254),
-                _input(department, 'Department', maxLength: 100),
-                const SizedBox(height: 8),
-                const Text(
-                  'A teacher login will be created securely. The teacher can use Forgot password? on the sign-in screen to set a private password.',
-                  style: TextStyle(fontSize: 12, color: Colors.blueGrey),
-                ),
-              ],
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextFormField(
+                    decoration: const InputDecoration(labelText: 'Full name'),
+                    textCapitalization: TextCapitalization.words,
+                    maxLength: 100,
+                    onSaved: (value) => name = value?.trim() ?? '',
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Enter the teacher name.'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    decoration: const InputDecoration(
+                      labelText: 'Email address',
+                    ),
+                    keyboardType: TextInputType.emailAddress,
+                    autocorrect: false,
+                    maxLength: 254,
+                    onSaved: (value) => email = value?.trim() ?? '',
+                    validator: (value) {
+                      final candidate = value?.trim() ?? '';
+                      return RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                              .hasMatch(candidate)
+                          ? null
+                          : 'Enter a valid email address.';
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    decoration: const InputDecoration(labelText: 'Department'),
+                    textCapitalization: TextCapitalization.words,
+                    maxLength: 100,
+                    onSaved: (value) => department = value?.trim() ?? '',
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Enter the department.'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    decoration: const InputDecoration(
+                      labelText: 'Temporary password',
+                    ),
+                    obscureText: true,
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    onChanged: (value) => password = value,
+                    validator: (value) => (value?.length ?? 0) < 6
+                        ? 'Use at least 6 characters.'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    decoration: const InputDecoration(
+                      labelText: 'Confirm password',
+                    ),
+                    obscureText: true,
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    validator: (value) =>
+                        value != password ? 'Passwords do not match.' : null,
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'The password is sent directly to Firebase Authentication and is not stored in the teacher profile. Share the temporary password with the teacher privately.',
+                    style: TextStyle(fontSize: 12, color: Colors.blueGrey),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -68,40 +140,115 @@ class _TeacherAccountManagementScreenState
           ),
           FilledButton(
             onPressed: () {
-              if (formKey.currentState!.validate()) {
+              if (formKey.currentState?.validate() ?? false) {
+                formKey.currentState!.save();
                 Navigator.pop(dialogContext, true);
               }
             },
-            child: const Text('Create account'),
+            child: const Text('Create teacher'),
           ),
         ],
       ),
     );
 
-    if (confirmed == true) {
+    if (confirmed != true || !mounted) return;
+    setState(() => _working = true);
+    try {
+      await AccountManagementService.createTeacher(
+        name: name,
+        email: email,
+        department: department,
+        password: password,
+      );
+      if (mounted) setState(_reload);
+      _message(
+        'Teacher account created. Share the email and temporary password privately.',
+      );
+    } on FirebaseAuthException catch (error) {
+      final message = switch (error.code) {
+        'email-already-in-use' =>
+          'An account already exists for this email address.',
+        'invalid-email' => 'The email address is invalid.',
+        'weak-password' => 'Choose a stronger password.',
+        'operation-not-allowed' =>
+          'Email/password sign-in is not enabled in Firebase Authentication.',
+        _ => error.message ?? error.code,
+      };
+      _message('Could not create teacher: $message');
+    } catch (error) {
+      _message('Could not create teacher: $error');
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  Future<void> _editTeacher(Map<String, dynamic> teacher) async {
+    final nameController = TextEditingController(
+      text: (teacher['name'] ?? '').toString(),
+    );
+    final departmentController = TextEditingController(
+      text: (teacher['department'] ?? '').toString(),
+    );
+    final formKey = GlobalKey<FormState>();
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Edit teacher details'),
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: nameController,
+                decoration: const InputDecoration(labelText: 'Teacher name'),
+                validator: (v) =>
+                    v == null || v.trim().isEmpty ? 'Name is required.' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: departmentController,
+                decoration: const InputDecoration(labelText: 'Department'),
+                validator: (v) => v == null || v.trim().isEmpty
+                    ? 'Department is required.'
+                    : null,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (formKey.currentState!.validate())
+                Navigator.pop(dialogContext, true);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (accepted == true && mounted) {
       setState(() => _working = true);
       try {
-        await AccountManagementService.createTeacher(
-          name: name.text,
-          email: email.text,
-          department: department.text,
+        await UserProfileService.updateTeacherIdentity(
+          teacherId: teacher['uid'].toString(),
+          name: nameController.text,
+          department: departmentController.text,
         );
         if (mounted) setState(_reload);
-        _message(
-          'Teacher account created. Ask the teacher to use Forgot password? to set their password.',
-        );
-      } on FirebaseFunctionsException catch (error) {
-        _message(error.message ?? 'Could not create the teacher account.');
+        _message('Teacher details updated.');
       } catch (error) {
-        _message('Could not create the teacher account: $error');
+        _message('Could not update teacher details: $error');
       } finally {
         if (mounted) setState(() => _working = false);
       }
     }
-
-    name.dispose();
-    email.dispose();
-    department.dispose();
+    nameController.dispose();
+    departmentController.dispose();
   }
 
   Future<void> _setDisabled(Map<String, dynamic> teacher) async {
@@ -143,37 +290,11 @@ class _TeacherAccountManagementScreenState
             ? 'Teacher account disabled.'
             : 'Teacher account reactivated.',
       );
-    } on FirebaseFunctionsException catch (error) {
-      _message(error.message ?? 'Could not update the teacher account.');
     } catch (error) {
       _message('Could not update the teacher account: $error');
     } finally {
       if (mounted) setState(() => _working = false);
     }
-  }
-
-  Widget _input(
-    TextEditingController controller,
-    String label, {
-    bool email = false,
-    int? maxLength,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: TextFormField(
-        controller: controller,
-        keyboardType: email ? TextInputType.emailAddress : TextInputType.text,
-        maxLength: maxLength,
-        decoration: InputDecoration(labelText: label),
-        validator: (value) {
-          if (value == null || value.trim().isEmpty) return 'Enter $label.';
-          if (email && (!value.contains('@') || !value.contains('.'))) {
-            return 'Enter a valid email address.';
-          }
-          return null;
-        },
-      ),
-    );
   }
 
   @override
@@ -210,8 +331,19 @@ class _TeacherAccountManagementScreenState
                     ),
                   );
                 }
-                final teachers = snapshot.data ?? [];
-                if (teachers.isEmpty) {
+                final allTeachers = snapshot.data ?? [];
+                final query = _searchController.text.trim().toLowerCase();
+                final teachers = allTeachers.where((teacher) {
+                  final searchable =
+                      '${teacher['name'] ?? ''} ${teacher['email'] ?? ''} ${teacher['department'] ?? ''} ${teacher['status'] ?? ''}'
+                          .toLowerCase();
+                  final status = teacher['status'] == 'disabled'
+                      ? 'Disabled'
+                      : 'Active';
+                  return (query.isEmpty || searchable.contains(query)) &&
+                      (_statusFilter == 'All' || status == _statusFilter);
+                }).toList();
+                if (allTeachers.isEmpty) {
                   return Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
@@ -238,42 +370,112 @@ class _TeacherAccountManagementScreenState
                 }
                 return RefreshIndicator(
                   onRefresh: () async => setState(_reload),
-                  child: ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: teachers.length,
-                    itemBuilder: (context, index) {
-                      final teacher = teachers[index];
-                      final disabled = teacher['status'] == 'disabled';
-                      return Card(
-                        color: Colors.white,
-                        elevation: 0,
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: const Color(0xFFE8EEF8),
-                            child: Icon(
-                              Icons.person,
-                              color: disabled ? Colors.grey : navy,
-                            ),
-                          ),
-                          title: Text(teacher['name']?.toString() ?? 'Teacher'),
-                          subtitle: Text(
-                            '${teacher['email'] ?? ''}\n${teacher['department'] ?? ''} • ${disabled ? 'Disabled' : 'Active'}',
-                          ),
-                          isThreeLine: true,
-                          trailing: IconButton(
-                            tooltip: disabled ? 'Reactivate' : 'Disable',
-                            onPressed: _working
-                                ? null
-                                : () => _setDisabled(teacher),
-                            icon: Icon(
-                              disabled ? Icons.lock_open : Icons.block,
-                              color: disabled ? Colors.green : Colors.red,
-                            ),
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                        child: TextField(
+                          controller: _searchController,
+                          onChanged: (_) => setState(() {}),
+                          decoration: const InputDecoration(
+                            prefixIcon: Icon(Icons.search),
+                            hintText:
+                                'Search teacher name, email or department',
                           ),
                         ),
-                      );
-                    },
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _statusFilter,
+                          decoration: const InputDecoration(
+                            labelText: 'Account status',
+                          ),
+                          items: const ['All', 'Active', 'Disabled']
+                              .map(
+                                (value) => DropdownMenuItem(
+                                  value: value,
+                                  child: Text(value),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (value) =>
+                              setState(() => _statusFilter = value ?? 'All'),
+                        ),
+                      ),
+                      Expanded(
+                        child: teachers.isEmpty
+                            ? const Center(
+                                child: Text(
+                                  'No teacher accounts match this search.',
+                                ),
+                              )
+                            : ListView.builder(
+                                padding: const EdgeInsets.all(16),
+                                itemCount: teachers.length,
+                                itemBuilder: (context, index) {
+                                  final teacher = teachers[index];
+                                  final disabled =
+                                      teacher['status'] == 'disabled';
+                                  return Card(
+                                    color: Colors.white,
+                                    elevation: 0,
+                                    margin: const EdgeInsets.only(bottom: 10),
+                                    child: ListTile(
+                                      leading: CircleAvatar(
+                                        backgroundColor: const Color(
+                                          0xFFE8EEF8,
+                                        ),
+                                        child: Icon(
+                                          Icons.person,
+                                          color: disabled ? Colors.grey : navy,
+                                        ),
+                                      ),
+                                      title: Text(
+                                        teacher['name']?.toString() ??
+                                            'Teacher',
+                                      ),
+                                      subtitle: Text(
+                                        '${teacher['email'] ?? ''}\n${teacher['department'] ?? ''} • ${disabled ? 'Disabled' : 'Active'}',
+                                      ),
+                                      isThreeLine: true,
+                                      trailing: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton(
+                                            tooltip: 'Edit teacher details',
+                                            onPressed: _working
+                                                ? null
+                                                : () => _editTeacher(teacher),
+                                            icon: const Icon(
+                                              Icons.edit_outlined,
+                                              color: navy,
+                                            ),
+                                          ),
+                                          IconButton(
+                                            tooltip: disabled
+                                                ? 'Reactivate'
+                                                : 'Disable',
+                                            onPressed: _working
+                                                ? null
+                                                : () => _setDisabled(teacher),
+                                            icon: Icon(
+                                              disabled
+                                                  ? Icons.lock_open
+                                                  : Icons.block,
+                                              color: disabled
+                                                  ? Colors.green
+                                                  : Colors.red,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
                   ),
                 );
               },

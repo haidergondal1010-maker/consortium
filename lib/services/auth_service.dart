@@ -1,58 +1,77 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import 'semester_utils.dart';
+
 class AuthService {
-  /// Public self-registration always creates a Student. The role is not
-  /// accepted from the form, preventing a user from registering as HOD/Teacher.
   static Future<void> registerStudent({
     required String name,
     required String email,
     required String password,
-    required String department,
-    String? rollNumber,
+    required String semester,
+    required String rollNumber,
+    String session = '',
   }) async {
     final auth = FirebaseAuth.instance;
     UserCredential? credential;
+    final normalizedEmail = email.trim().toLowerCase();
+    final normalizedRoll = rollNumber.trim().toUpperCase();
 
     try {
       credential = await auth.createUserWithEmailAndPassword(
-        email: email.trim().toLowerCase(),
+        email: normalizedEmail,
         password: password,
       );
       final user = credential.user;
       if (user == null) throw StateError('Firebase did not return a user.');
-
       await user.updateDisplayName(name.trim());
-      await FirebaseFirestore.instance.collection('Users').doc(user.uid).set({
+
+      final db = FirebaseFirestore.instance;
+      final profileRef = db.collection('Users').doc(user.uid);
+      final rollRef = db.collection('StudentRollNumbers').doc(normalizedRoll);
+      // A blind atomic batch avoids exposing existing roll-number claim
+      // documents to students. Security Rules allow only creation, so a
+      // duplicate claim cannot be overwritten by another registration.
+      final batch = db.batch();
+      batch.set(profileRef, {
         'uid': user.uid,
         'name': name.trim(),
-        'email': email.trim().toLowerCase(),
-        'department': department.trim(),
-        if (rollNumber != null && rollNumber.trim().isNotEmpty)
-          'rollNumber': rollNumber.trim(),
+        'email': normalizedEmail,
+        'semester': semester,
+        'semesterKey': SemesterUtils.key(semester),
+        'sessionKey': SemesterUtils.sessionKey(session),
+        if (session.trim().isNotEmpty) 'session': session.trim(),
+        'rollNumber': normalizedRoll,
         'role': 'student',
-        'status': 'active',
+        'status': 'pending',
         'createdAt': FieldValue.serverTimestamp(),
       });
-
-      // Verification is sent as an additional account check. The app does not
-      // assign privileged roles based on email or user-entered form values.
-      try {
-        await user.sendEmailVerification();
-      } catch (_) {
-        // The account and profile are already safely created. The user can
-        // request another verification email from the sign-in flow later.
-      }
-
+      batch.set(rollRef, {
+        'uid': user.uid,
+        'rollNumber': normalizedRoll,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      await batch.commit();
       await auth.signOut();
     } catch (error) {
-      // Avoid leaving an Auth account behind if profile creation failed.
       final user = credential?.user;
       if (user != null) {
         try {
+          await FirebaseFirestore.instance
+              .collection('Users')
+              .doc(user.uid)
+              .delete();
+          await FirebaseFirestore.instance
+              .collection('StudentRollNumbers')
+              .doc(normalizedRoll)
+              .delete();
+        } catch (_) {
+          // Keep the original registration error.
+        }
+        try {
           await user.delete();
         } catch (_) {
-          // Keep the original error; an administrator can clean up if needed.
+          // An administrator can remove an orphaned Auth user if cleanup is denied.
         }
       }
       rethrow;

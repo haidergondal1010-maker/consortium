@@ -1,4 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import '../../widgets/popup.dart';
+
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/meeting_service.dart';
@@ -18,6 +20,7 @@ class _TeacherMeetingsScreenState extends State<TeacherMeetingsScreen>
 
   List<Map<String, dynamic>> meetings = [];
   bool isLoading = true;
+  final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
@@ -31,6 +34,7 @@ class _TeacherMeetingsScreenState extends State<TeacherMeetingsScreen>
   @override
   void dispose() {
     tabController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -52,8 +56,10 @@ class _TeacherMeetingsScreenState extends State<TeacherMeetingsScreen>
         isLoading = false;
       });
 
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Could not load meetings: $e')));
+      showPopup(
+        context,
+        SnackBar(content: Text('Could not load meetings: $e')),
+      );
     }
   }
 
@@ -66,15 +72,17 @@ class _TeacherMeetingsScreenState extends State<TeacherMeetingsScreen>
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(
+      showPopup(
         context,
-      ).showSnackBar(SnackBar(content: Text('Meeting $status successfully.')));
+        SnackBar(content: Text('Meeting $status successfully.')),
+      );
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(
+      showPopup(
         context,
-      ).showSnackBar(SnackBar(content: Text('Could not update meeting: $e')));
+        SnackBar(content: Text('Could not update meeting: $e')),
+      );
     }
   }
 
@@ -256,9 +264,17 @@ class _TeacherMeetingsScreenState extends State<TeacherMeetingsScreen>
 
   // Build a list for a particular status.
   Widget buildMeetingList(String status) {
-    final filteredMeetings = meetings
-        .where((meeting) => meeting['status'] == status)
-        .toList();
+    final query = _searchController.text.trim().toLowerCase();
+    final filteredMeetings = meetings.where((meeting) {
+      final statusMatches = meeting['status'] == status;
+      final searchable = [
+        'student',
+        'purpose',
+        'date',
+        'time',
+      ].map((key) => '${meeting[key] ?? ''}').join(' ').toLowerCase();
+      return statusMatches && (query.isEmpty || searchable.contains(query));
+    }).toList();
 
     if (filteredMeetings.isEmpty) {
       return Center(
@@ -317,13 +333,30 @@ class _TeacherMeetingsScreenState extends State<TeacherMeetingsScreen>
 
       body: isLoading
           ? const Center(child: CircularProgressIndicator())
-          : TabBarView(
-              controller: tabController,
+          : Column(
               children: [
-                buildMeetingList('Upcoming'),
-                buildMeetingList('Pending'),
-                buildMeetingList('Completed'),
-                buildMeetingList('Rejected'),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+                  child: TextField(
+                    controller: _searchController,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Search student, reason, date or time',
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: TabBarView(
+                    controller: tabController,
+                    children: [
+                      buildMeetingList('Upcoming'),
+                      buildMeetingList('Pending'),
+                      buildMeetingList('Completed'),
+                      buildMeetingList('Rejected'),
+                    ],
+                  ),
+                ),
               ],
             ),
     );

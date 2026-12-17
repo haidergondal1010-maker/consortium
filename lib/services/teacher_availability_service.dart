@@ -12,6 +12,13 @@ class TeacherAvailabilityService {
     return snapshot.data();
   }
 
+  static Future<Map<String, dynamic>?> getAvailabilityForTeacher(
+    String teacherId,
+  ) async {
+    final snapshot = await _availability.doc(teacherId).get();
+    return snapshot.data();
+  }
+
   static Future<void> saveAvailability({
     required List<String> days,
     required int startMinutes,

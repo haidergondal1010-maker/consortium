@@ -1,11 +1,14 @@
+import 'popup.dart';
+
 import 'dart:convert';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-/// A profile photo saved locally for the current prototype.
-/// Later, the same UI can be connected to Firebase Storage.
+/// Profile pictures are stored on the user's Firestore profile so they follow
+/// the account across devices without requiring Firebase Storage.
 class ProfileAvatar extends StatefulWidget {
   final String role;
   final double radius;
@@ -25,7 +28,7 @@ class ProfileAvatar extends StatefulWidget {
 class _ProfileAvatarState extends State<ProfileAvatar> {
   String? _photo;
   bool _loading = true;
-  String get _key => 'consortium_profile_photo_${widget.role.toLowerCase()}';
+  bool _saving = false;
 
   @override
   void initState() {
@@ -34,39 +37,67 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
   }
 
   Future<void> _loadPhoto() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-    setState(() {
-      _photo = prefs.getString(_key);
-      _loading = false;
-    });
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) {
+        if (mounted) setState(() => _loading = false);
+        return;
+      }
+      final profile = await FirebaseFirestore.instance
+          .collection('Users')
+          .doc(uid)
+          .get();
+      if (!mounted) return;
+      setState(() {
+        _photo = profile.data()?['photoBase64']?.toString();
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<void> _choosePhoto() async {
+    if (_saving) return;
     try {
       final image = await ImagePicker().pickImage(
         source: ImageSource.gallery,
-        imageQuality: 75,
-        maxWidth: 512,
-        maxHeight: 512,
+        imageQuality: 55,
+        maxWidth: 256,
+        maxHeight: 256,
       );
       if (image == null) return;
-      final bytes = await image.readAsBytes();
-      final encoded = base64Encode(bytes);
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_key, encoded);
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null)
+        throw StateError('Sign in to update your profile picture.');
+
+      final encoded = base64Encode(await image.readAsBytes());
+      if (encoded.length > 700000) {
+        throw StateError(
+          'The selected image is too large. Choose a smaller picture.',
+        );
+      }
+      setState(() => _saving = true);
+      await FirebaseFirestore.instance.collection('Users').doc(uid).update({
+        'photoBase64': encoded,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
       if (!mounted) return;
       setState(() => _photo = encoded);
-      ScaffoldMessenger.of(context).showSnackBar(
+      showPopup(
+        context,
         const SnackBar(
-          content: Text('Profile picture updated on this device.'),
+          content: Text('Profile picture synced to your account.'),
         ),
       );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not select picture: $error')),
+      showPopup(
+        context,
+        SnackBar(content: Text('Could not update profile picture: $error')),
       );
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -75,16 +106,16 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
     final avatar = CircleAvatar(
       radius: widget.radius,
       backgroundColor: Colors.white,
-      backgroundImage: _photo == null
+      backgroundImage: _photo == null || _photo!.isEmpty
           ? null
           : MemoryImage(base64Decode(_photo!)),
-      child: _loading
+      child: _loading || _saving
           ? SizedBox(
               width: widget.radius * .55,
               height: widget.radius * .55,
               child: const CircularProgressIndicator(strokeWidth: 2),
             )
-          : _photo == null
+          : _photo == null || _photo!.isEmpty
           ? Icon(
               Icons.person_rounded,
               color: const Color(0xFF142B52),

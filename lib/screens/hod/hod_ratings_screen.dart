@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/feedback_service.dart';
@@ -11,10 +11,18 @@ class HodRatingsScreen extends StatefulWidget {
 
 class _HodRatingsScreenState extends State<HodRatingsScreen> {
   late Future<List<Map<String, dynamic>>> _future;
+  final TextEditingController _search = TextEditingController();
+  int _minimumRating = 0;
   @override
   void initState() {
     super.initState();
     _future = FeedbackService.getFeedback();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
   @override
@@ -32,17 +40,34 @@ class _HodRatingsScreenState extends State<HodRatingsScreen> {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text('Could not load feedback: ${snapshot.error}'),
+              ),
+            );
+          }
           final all = snapshot.data ?? [];
-          final average = all.isEmpty
+          final query = _search.text.trim().toLowerCase();
+          final visible = all.where((item) {
+            final text = ['course', 'teacher', 'student', 'comments']
+                .map((key) => (item[key] ?? '').toString().toLowerCase())
+                .join(' ');
+            final rating = (item['rating'] as num?)?.toInt() ?? 0;
+            return (query.isEmpty || text.contains(query)) &&
+                (_minimumRating == 0 || rating >= _minimumRating);
+          }).toList();
+          final average = visible.isEmpty
               ? 0.0
-              : all.fold<int>(
+              : visible.fold<int>(
                       0,
                       (sum, item) =>
                           sum + ((item['rating'] as num?)?.toInt() ?? 0),
                     ) /
-                    all.length;
+                    visible.length;
           final grouped = <String, List<Map<String, dynamic>>>{};
-          for (final item in all) {
+          for (final item in visible) {
             final key =
                 '${item['course'] ?? 'Unknown course'} • ${item['teacher'] ?? 'Unknown instructor'}';
             grouped.putIfAbsent(key, () => []).add(item);
@@ -72,7 +97,7 @@ class _HodRatingsScreenState extends State<HodRatingsScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        all.length.toString(),
+                        visible.length.toString(),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 32,
@@ -80,7 +105,7 @@ class _HodRatingsScreenState extends State<HodRatingsScreen> {
                         ),
                       ),
                       const Text(
-                        'Total submissions',
+                        'Matching submissions',
                         style: TextStyle(color: Color(0xFFDCE5F3)),
                       ),
                       const SizedBox(height: 8),
@@ -108,6 +133,36 @@ class _HodRatingsScreenState extends State<HodRatingsScreen> {
                     ],
                   ),
                 ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _search,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Search course, teacher, student or comment',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int>(
+                  initialValue: _minimumRating,
+                  decoration: const InputDecoration(
+                    labelText: 'Minimum rating',
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 0, child: Text('All ratings')),
+                    DropdownMenuItem(
+                      value: 3,
+                      child: Text('3 stars and above'),
+                    ),
+                    DropdownMenuItem(
+                      value: 4,
+                      child: Text('4 stars and above'),
+                    ),
+                    DropdownMenuItem(value: 5, child: Text('5 stars only')),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _minimumRating = value ?? 0),
+                ),
                 const SizedBox(height: 20),
                 const Text(
                   'Course and instructor breakdown',
@@ -118,7 +173,7 @@ class _HodRatingsScreenState extends State<HodRatingsScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                if (all.isEmpty)
+                if (visible.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(18),
                     child: Text(

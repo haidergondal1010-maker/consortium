@@ -24,15 +24,18 @@ service cloud.firestore {
     }
 
     function isStudent() {
-      return activeUser() && myRole() == 'student';
+      return activeUser() && myRole() in ['student', 'Student', 'STUDENT'];
     }
 
     function isTeacher() {
-      return activeUser() && myRole() == 'teacher';
+      return activeUser() && myRole() in ['teacher', 'Teacher', 'TEACHER'];
     }
 
+    // The login screen normalizes role casing; mirror that behavior here so
+    // manually provisioned 'HOD'/'Hod' accounts are not routed into a dashboard
+    // that Firestore Rules then deny from performing HOD actions.
     function isHod() {
-      return activeUser() && myRole() == 'hod';
+      return activeUser() && myRole() in ['hod', 'Hod', 'HOD'];
     }
 
     function validText(value, maxLength) {
@@ -50,57 +53,107 @@ service cloud.firestore {
         && get(teacherPath).data.get('status', 'active') == 'active';
     }
 
-    // User profiles. Public registration can only create a Student profile
-    // whose UID and email match the authenticated Firebase Auth account.
-    // Teacher accounts are created by the trusted Admin SDK Cloud Function.
-    // The first HOD is bootstrapped manually by the project owner in Console.
+    // User profiles. Student registration goes directly to pending; only the HOD can activate it.
     match /Users/{userId} {
-      allow get: if activeUser() && (
+      allow get: if signedIn() && (
         request.auth.uid == userId
-        || isHod()
-        || (
-          resource.data.get('role', '') == 'teacher'
-          && resource.data.get('status', 'active') == 'active'
-        )
+        || (activeUser() && isHod())
+        || (activeUser() && resource.data.get('role', '') == 'teacher'
+            && resource.data.get('status', 'active') == 'active')
       );
 
-      // Students/teachers need an active teacher directory. The HOD can also
-      // list disabled teachers for account reactivation.
       allow list: if activeUser() && (
         isHod()
-        || (
-          resource.data.get('role', '') == 'teacher'
-          && resource.data.get('status', 'active') == 'active'
-        )
+        || (resource.data.get('role', '') == 'teacher'
+            && resource.data.get('status', 'active') == 'active')
       );
 
-      allow create: if signedIn()
+      allow create: if (
+        signedIn()
         && request.auth.uid == userId
         && request.resource.data.keys().hasOnly([
-          'uid', 'name', 'email', 'department', 'rollNumber',
+          'uid', 'name', 'email', 'semester', 'semesterKey', 'session', 'sessionKey', 'rollNumber',
           'role', 'status', 'createdAt'
         ])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.role == 'student'
-        && request.resource.data.status == 'active'
+        && request.resource.data.status == 'pending'
         && request.resource.data.email == request.auth.token.email
         && validText(request.resource.data.name, 100)
+        && request.resource.data.semester in ['1st','2nd','3rd','4th','5th','6th','7th','8th']
+        && request.resource.data.semesterKey in ['1','2','3','4','5','6','7','8']
+        && request.resource.data.semesterKey == (request.resource.data.semester == '1st' ? '1' : request.resource.data.semester == '2nd' ? '2' : request.resource.data.semester == '3rd' ? '3' : request.resource.data.semester == '4th' ? '4' : request.resource.data.semester == '5th' ? '5' : request.resource.data.semester == '6th' ? '6' : request.resource.data.semester == '7th' ? '7' : '8')
+        && (!('session' in request.resource.data) || validOptionalText(request.resource.data.session, 40))
+        && request.resource.data.sessionKey is string
+        && request.resource.data.sessionKey.matches('^[a-z0-9_-]{1,64}$')
+        && validText(request.resource.data.rollNumber, 40)
+        && request.resource.data.createdAt is timestamp
+      ) || (
+        isHod()
+        && request.resource.data.keys().hasOnly([
+          'uid', 'name', 'email', 'department', 'role', 'status', 'createdAt', 'createdBy'
+        ])
+        && request.resource.data.uid == userId
+        && request.resource.data.role == 'teacher'
+        && request.resource.data.status == 'active'
+        && validText(request.resource.data.name, 100)
+        && validText(request.resource.data.email, 254)
+        && request.resource.data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
         && validText(request.resource.data.department, 100)
-        && request.resource.data.createdAt is timestamp;
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.createdBy == request.auth.uid
+      );
 
-      allow update: if activeUser()
+      // HOD alone can approve or reject a pending student application.
+      allow update: if (
+        isHod()
+        && resource.data.role == 'student'
+        && resource.data.status in ['pending', 'unverified']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'reviewedBy', 'reviewedAt'
+        ])
+        && request.resource.data.status in ['active', 'rejected']
+        && request.resource.data.reviewedBy == request.auth.uid
+        && request.resource.data.reviewedAt is timestamp
+      ) || (
+        isHod()
+        && resource.data.role == 'student'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'semester', 'semesterKey', 'session', 'sessionKey', 'rollNumber', 'applicationUpdatedAt', 'applicationUpdatedBy'
+        ])
+        && validText(request.resource.data.name, 100)
+        && request.resource.data.semester in ['1st','2nd','3rd','4th','5th','6th','7th','8th']
+        && request.resource.data.semesterKey in ['1','2','3','4','5','6','7','8']
+        && validOptionalText(request.resource.data.get('session', ''), 40)
+        && request.resource.data.sessionKey is string
+        && request.resource.data.sessionKey.matches('^[a-z0-9_-]{1,64}$')
+        && validText(request.resource.data.rollNumber, 40)
+        && request.resource.data.rollNumber.matches('^[A-Z0-9_-]{1,40}$')
+        && request.resource.data.applicationUpdatedAt is timestamp
+        && request.resource.data.applicationUpdatedBy == request.auth.uid
+      ) || (
+        isHod()
+        && resource.data.role == 'teacher'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'department', 'status', 'updatedAt', 'updatedBy'
+        ])
+        && validText(request.resource.data.name, 100)
+        && validText(request.resource.data.department, 100)
+        && request.resource.data.status in ['active', 'disabled']
+        && request.resource.data.updatedBy == request.auth.uid
+      ) || (
+        activeUser()
         && request.auth.uid == userId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'name', 'department', 'rollNumber', 'phone', 'updatedAt'
+          'department', 'phone', 'photoBase64', 'classNotificationsEnabled', 'classNotificationLeadMinutes', 'updatedAt'
         ])
         && request.resource.data.role == resource.data.role
         && request.resource.data.email == resource.data.email
-        && validText(request.resource.data.name, 100)
-        && validText(request.resource.data.department, 100)
-        && (!('rollNumber' in request.resource.data)
-          || validOptionalText(request.resource.data.rollNumber, 40))
-        && (!('phone' in request.resource.data)
-          || validOptionalText(request.resource.data.phone, 30));
+        && request.resource.data.name == resource.data.name
+        && validOptionalText(request.resource.data.get('photoBase64', ''), 700000)
+        && (!('classNotificationsEnabled' in request.resource.data) || request.resource.data.classNotificationsEnabled is bool)
+        && (!('classNotificationLeadMinutes' in request.resource.data) || request.resource.data.classNotificationLeadMinutes in [5, 10, 15, 20, 25, 30])
+      );
 
       allow delete: if false;
     }
@@ -134,7 +187,7 @@ service cloud.firestore {
       allow create: if isStudent()
         && request.resource.data.keys().hasOnly([
           'studentId', 'student', 'studentEmail', 'lab', 'date', 'timeSlot',
-          'course', 'purpose', 'status', 'createdAt'
+          'course', 'purpose', 'status', 'slotBlockId', 'createdAt'
         ])
         && request.resource.data.studentId == request.auth.uid
         && request.resource.data.student == get(myUserPath()).data.name
@@ -170,7 +223,7 @@ service cloud.firestore {
       allow create: if isStudent()
         && request.resource.data.keys().hasOnly([
           'studentId', 'student', 'teacherId', 'teacher', 'date', 'time',
-          'purpose', 'status', 'createdAt'
+          'purpose', 'status', 'slotBlockId', 'createdAt'
         ])
         && request.resource.data.studentId == request.auth.uid
         && request.resource.data.student == get(myUserPath()).data.name
@@ -180,6 +233,8 @@ service cloud.firestore {
           /databases/$(database)/documents/Users/$(request.resource.data.teacherId)
         ).data.name
         && request.resource.data.status == 'Pending'
+        && request.resource.data.slotBlockId is string
+        && getAfter(/databases/$(database)/documents/TeacherMeetingBlocks/$(request.resource.data.slotBlockId)).data.meetingId == meetingId
         && validText(request.resource.data.date, 40)
         && validText(request.resource.data.time, 40)
         && validText(request.resource.data.purpose, 500)
@@ -215,7 +270,7 @@ service cloud.firestore {
       allow create: if isStudent()
         && request.resource.data.keys().hasOnly([
           'studentId', 'student', 'anonymous', 'teacherId', 'teacher',
-          'course', 'rating', 'comments', 'createdAt'
+          'courseId', 'course', 'semesterKey', 'sessionKey', 'rating', 'comments', 'createdAt'
         ])
         && request.resource.data.studentId == request.auth.uid
         && request.resource.data.anonymous is bool
@@ -229,6 +284,13 @@ service cloud.firestore {
         && request.resource.data.teacher == get(
           /databases/$(database)/documents/Users/$(request.resource.data.teacherId)
         ).data.name
+        && request.resource.data.courseId is string
+        && request.resource.data.semesterKey is string
+        && request.resource.data.semesterKey == get(myUserPath()).data.get('semesterKey', '')
+        && request.resource.data.sessionKey == get(myUserPath()).data.get('sessionKey', 'no_session')
+        && exists(/databases/$(database)/documents/Courses/$(request.resource.data.courseId))
+        && get(/databases/$(database)/documents/Courses/$(request.resource.data.courseId)).data.teacherIds.hasAny([request.resource.data.teacherId])
+        && exists(/databases/$(database)/documents/SemesterCourseAssignments/$(request.resource.data.semesterKey + '__' + request.resource.data.courseId + '__' + request.resource.data.teacherId + '__' + request.resource.data.sessionKey))
         && validText(request.resource.data.course, 120)
         && request.resource.data.rating is int
         && request.resource.data.rating >= 1
@@ -265,5 +327,126 @@ service cloud.firestore {
         && request.resource.data.updatedAt is timestamp;
       allow delete: if false;
     }
+
+    // Courses are managed only by the HOD; teacher/student clients can read active courses.
+    match /Courses/{courseId} {
+      allow read: if activeUser() && (isHod() || resource.data.status == 'active');
+      allow create: if isHod()
+        && request.resource.data.keys().hasOnly(['code','title','teacherIds','teacherNames','creditHours','status','createdAt','updatedAt','createdBy','updatedBy'])
+        && validText(request.resource.data.code, 30)
+        && validText(request.resource.data.title, 150)
+        && request.resource.data.teacherIds is list
+        && request.resource.data.teacherIds.size() > 0
+        && request.resource.data.teacherIds.size() <= 30
+        && request.resource.data.creditHours is int
+        && request.resource.data.creditHours >= 1 && request.resource.data.creditHours <= 6
+        && request.resource.data.status == 'active';
+      allow update: if isHod()
+        && request.resource.data.keys().hasOnly(['code','title','teacherIds','teacherNames','creditHours','status','createdAt','updatedAt','createdBy','updatedBy'])
+        && validText(request.resource.data.code, 30)
+        && validText(request.resource.data.title, 150)
+        && request.resource.data.teacherIds is list
+        && request.resource.data.teacherIds.size() > 0
+        && request.resource.data.creditHours is int
+        && request.resource.data.creditHours >= 1 && request.resource.data.creditHours <= 6;
+      allow delete: if isHod();
+    }
+
+    match /TimetableImports/{importId} {
+      allow read: if isHod();
+      allow create, update, delete: if isHod();
+    }
+    match /TimetableEntries/{entryId} {
+      allow read: if activeUser();
+      allow create, update, delete: if isHod();
+    }
+
+    // Roll-number reservation is atomic with student registration.
+    // This prevents two clients from claiming the same normalized roll number.
+    match /StudentRollNumbers/{rollNumber} {
+      allow read: if isHod();
+      allow create: if (
+        signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'rollNumber', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.rollNumber is string
+        && request.resource.data.rollNumber == rollNumber
+        && request.resource.data.rollNumber.matches('^[A-Z0-9_-]{1,40}$')
+        && request.resource.data.createdAt is timestamp
+        && getAfter(/databases/$(database)/documents/Users/$(request.auth.uid)).data.status == 'pending'
+        && getAfter(/databases/$(database)/documents/Users/$(request.auth.uid)).data.rollNumber == request.resource.data.rollNumber
+      ) || (
+        // HOD may create a missing reservation for an existing student while
+        // editing that student's profile in the same transaction. The HOD role
+        // is the authority; the client service enforces the matching roll value.
+        isHod()
+        && request.resource.data.keys().hasOnly(['uid', 'rollNumber', 'createdAt'])
+        && request.resource.data.uid is string
+        && request.resource.data.rollNumber == rollNumber
+        && request.resource.data.rollNumber.matches('^[A-Z0-9_-]{1,40}$')
+        && request.resource.data.createdAt is timestamp
+        && exists(/databases/$(database)/documents/Users/$(request.resource.data.uid))
+        && get(/databases/$(database)/documents/Users/$(request.resource.data.uid)).data.role == 'student'
+      );
+      allow update: if false;
+      allow delete: if isHod();
+    }
+
+
+    // The HOD creates one canonical assignment record for each semester/course/teacher
+    // combination while importing a timetable. Feedback rules use it as an access guard.
+    match /SemesterCourseAssignments/{assignmentId} {
+      allow read: if activeUser();
+      allow create, update: if isHod()
+        && request.resource.data.keys().hasOnly([
+          'semester', 'semesterKey', 'courseId', 'courseCode', 'teacherId',
+          'teacherName', 'session', 'sessionKey', 'updatedAt', 'updatedBy'
+        ])
+        && request.resource.data.semesterKey in ['1','2','3','4','5','6','7','8']
+        && request.resource.data.courseId is string
+        && request.resource.data.teacherId is string
+        && request.resource.data.sessionKey is string
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if isHod();
+    }
+
+    // Non-sensitive busy-slot records let students see whether a teacher is booked
+    // without exposing other students' meeting reasons or personal information.
+    match /TeacherMeetingBlocks/{blockId} {
+      allow read: if activeUser();
+      allow create: if isStudent()
+        && request.resource.data.keys().hasOnly([
+          'teacherId', 'date', 'time', 'studentId', 'status', 'createdAt', 'meetingId'
+        ])
+        && request.resource.data.studentId == request.auth.uid
+        && request.resource.data.teacherId is string
+        && activeTeacher(request.resource.data.teacherId)
+        && request.resource.data.status == 'busy'
+        && request.resource.data.createdAt is timestamp
+        && getAfter(/databases/$(database)/documents/Meetings/$(request.resource.data.meetingId)).data.slotBlockId == blockId
+        && getAfter(/databases/$(database)/documents/Meetings/$(request.resource.data.meetingId)).data.teacherId == request.resource.data.teacherId
+        && getAfter(/databases/$(database)/documents/Meetings/$(request.resource.data.meetingId)).data.date == request.resource.data.date
+        && getAfter(/databases/$(database)/documents/Meetings/$(request.resource.data.meetingId)).data.time == request.resource.data.time;
+      allow update: if (
+          isStudent()
+          && resource.data.status == 'released'
+          && request.resource.data.keys().hasOnly([
+            'teacherId', 'date', 'time', 'studentId', 'status', 'createdAt', 'meetingId'
+          ])
+          && request.resource.data.studentId == request.auth.uid
+          && request.resource.data.status == 'busy'
+          && request.resource.data.teacherId == resource.data.teacherId
+          && request.resource.data.date == resource.data.date
+          && request.resource.data.time == resource.data.time
+          && getAfter(/databases/$(database)/documents/Meetings/$(request.resource.data.meetingId)).data.slotBlockId == blockId
+        ) || (
+          activeUser()
+          && (isHod() || (isTeacher() && resource.data.teacherId == request.auth.uid))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+          && request.resource.data.status in ['busy', 'released']
+        );
+      allow delete: if isHod();
+    }
+
   }
 }

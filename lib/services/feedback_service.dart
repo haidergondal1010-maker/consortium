@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import 'semester_utils.dart';
 import 'user_profile_service.dart';
 
 class FeedbackService {
@@ -11,7 +12,6 @@ class FeedbackService {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) throw StateError('You must be signed in.');
     final role = await UserProfileService.getMyRole();
-
     Query<Map<String, dynamic>> query = _feedback;
     if (role == 'teacher') {
       query = query.where('teacherId', isEqualTo: user.uid);
@@ -20,7 +20,6 @@ class FeedbackService {
     } else if (role != 'hod') {
       throw StateError('Your account cannot view feedback.');
     }
-
     final snapshot = await query.get();
     final feedback = snapshot.docs.map((doc) {
       final data = doc.data();
@@ -48,10 +47,18 @@ class FeedbackService {
     }
     final profile = await UserProfileService.getMyProfile();
     final teacherId = item['teacherId']?.toString() ?? '';
-    if (teacherId.isEmpty) {
-      throw ArgumentError('Please select a teacher.');
+    final courseId = item['courseId']?.toString() ?? '';
+    if (teacherId.isEmpty || courseId.isEmpty)
+      throw ArgumentError('Select a teacher and a course.');
+    final semesterKey = SemesterUtils.key(
+      profile['semesterKey'] ?? profile['semester'],
+    );
+    if (!['1', '2', '3', '4', '5', '6', '7', '8'].contains(semesterKey)) {
+      throw StateError(
+        'Your semester is missing from your profile. Contact the HOD.',
+      );
     }
-
+    // Firestore rules independently verify that this teacher/course is assigned to this semester.
     await _feedback.add({
       'studentId': user.uid,
       'student': item['anonymous'] == true
@@ -60,6 +67,9 @@ class FeedbackService {
       'anonymous': item['anonymous'] == true,
       'teacherId': teacherId,
       'teacher': (item['teacher'] ?? '').toString(),
+      'courseId': courseId,
+      'semesterKey': semesterKey,
+      'sessionKey': SemesterUtils.sessionKey(profile['session']),
       'course': (item['course'] ?? '').toString(),
       'rating': item['rating'],
       'comments': (item['comments'] ?? '').toString(),

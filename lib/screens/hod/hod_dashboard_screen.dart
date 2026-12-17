@@ -1,4 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import '../../widgets/popup.dart';
+
+import 'package:flutter/material.dart';
 
 import '../../app_colors.dart';
 import '../../services/lab_request_service.dart';
@@ -8,8 +10,17 @@ import '../shared/resources_screen.dart';
 import 'hod_ratings_screen.dart';
 import 'hod_engagement_screen.dart';
 import 'teacher_account_management_screen.dart';
+import 'course_management_screen.dart';
+import 'student_applications_screen.dart';
+import 'timetable_import_screen.dart';
 import '../shared/user_profile_screen.dart';
 import '../../widgets/profile_avatar.dart';
+import '../../widgets/today_schedule_preview.dart';
+import '../shared/timetable_screen.dart';
+import '../shared/settings_screen.dart';
+import '../shared/meeting_history_screen.dart';
+import '../../services/back_navigation_service.dart';
+import '../../services/user_profile_service.dart';
 
 class HodDashboardScreen extends StatefulWidget {
   final String displayName;
@@ -28,28 +39,48 @@ class _HodDashboardScreenState extends State<HodDashboardScreen> {
   int _pendingRequests = 0;
   int _approvedRequests = 0;
   int _rejectedRequests = 0;
+  int _selectedIndex = 0;
 
   @override
   void initState() {
     super.initState();
+    _repairSemesterData();
     _loadDashboardData();
   }
 
-  Future<void> _loadDashboardData() async {
-    final requests = await LabRequestService.getRequests();
-    if (!mounted) return;
+  Future<void> _repairSemesterData() async {
+    try {
+      await UserProfileService.repairLegacySemesterData();
+    } catch (error) {
+      debugPrint('Semester index repair skipped: $error');
+    }
+  }
 
-    setState(() {
-      _totalRequests = requests.length;
-      _pendingRequests = requests.where((r) => r['status'] == 'Pending').length;
-      _approvedRequests = requests
-          .where((r) => r['status'] == 'Approved')
-          .length;
-      _rejectedRequests = requests
-          .where((r) => r['status'] == 'Rejected')
-          .length;
-      _isLoading = false;
-    });
+  Future<void> _loadDashboardData() async {
+    try {
+      final requests = await LabRequestService.getRequests();
+      if (!mounted) return;
+      setState(() {
+        _totalRequests = requests.length;
+        _pendingRequests = requests
+            .where((r) => r['status'] == 'Pending')
+            .length;
+        _approvedRequests = requests
+            .where((r) => r['status'] == 'Approved')
+            .length;
+        _rejectedRequests = requests
+            .where((r) => r['status'] == 'Rejected')
+            .length;
+        _isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      showPopup(
+        context,
+        SnackBar(content: Text('Could not refresh dashboard data: $error')),
+      );
+    }
   }
 
   Future<void> _openLabRequests() async {
@@ -62,204 +93,458 @@ class _HodDashboardScreenState extends State<HodDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: lightBackground,
-      appBar: AppBar(
-        backgroundColor: navy,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        title: const Text(
-          'HOD Dashboard',
-          style: TextStyle(fontWeight: FontWeight.w700),
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'My Profile',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => UserProfileScreen(
-                  role: 'HOD',
-                  displayName: widget.displayName,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) BackNavigationService.sendToBackground();
+      },
+      child: Scaffold(
+        backgroundColor: lightBackground,
+        appBar:
+            (_selectedIndex == 1 || _selectedIndex == 2 || _selectedIndex == 3)
+            ? null
+            : AppBar(
+                backgroundColor: navy,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                title: const Text(
+                  'HOD Dashboard',
+                  style: TextStyle(fontWeight: FontWeight.w700),
                 ),
-              ),
-            ),
-            icon: const ProfileAvatar(role: 'hod', radius: 16),
-          ),
-          IconButton(
-            tooltip: 'Log out',
-            onPressed: () => confirmLogout(context),
-            icon: const Icon(Icons.logout),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: _loadDashboardData,
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Container(
-              padding: const EdgeInsets.all(22),
-              decoration: BoxDecoration(
-                color: navy,
-                borderRadius: BorderRadius.circular(22),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Welcome, ${widget.displayName}',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 23,
-                      fontWeight: FontWeight.bold,
+                actions: [
+                  IconButton(
+                    tooltip: 'Settings',
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => SettingsScreen(
+                          role: 'HOD',
+                          displayName: widget.displayName,
+                        ),
+                      ),
                     ),
+                    icon: const Icon(Icons.settings_outlined),
                   ),
-                  SizedBox(height: 8),
-                  Text(
-                    'Manage requests and keep track of department activity.',
-                    style: TextStyle(
-                      color: Color(0xFFDCE5F3),
-                      height: 1.4,
-                      fontSize: 14,
-                    ),
+                  IconButton(
+                    tooltip: 'Log out',
+                    onPressed: () => confirmLogout(context),
+                    icon: const Icon(Icons.logout),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ),
+        body: _buildNavigationBody(),
+        bottomNavigationBar: _isLandscape(context)
+            ? null
+            : NavigationBar(
+                selectedIndex: _selectedIndex,
+                onDestinationSelected: (index) =>
+                    setState(() => _selectedIndex = index),
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(Icons.dashboard_outlined),
+                    selectedIcon: Icon(Icons.dashboard),
+                    label: 'Dashboard',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.people_outline),
+                    selectedIcon: Icon(Icons.people),
+                    label: 'Applications',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.calendar_month_outlined),
+                    selectedIcon: Icon(Icons.calendar_month),
+                    label: 'Timetable',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.monitor_heart_outlined),
+                    selectedIcon: Icon(Icons.monitor_heart),
+                    label: 'Activity',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.tune_outlined),
+                    selectedIcon: Icon(Icons.tune),
+                    label: 'Manage',
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 24),
-            const Text(
-              'Lab request overview',
-              style: TextStyle(
-                color: navy,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 12),
-            if (_isLoading)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: _StatCard(
-                      title: 'Total',
-                      value: _totalRequests,
-                      icon: Icons.assignment_outlined,
-                      color: const Color(0xFF315B91),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _StatCard(
-                      title: 'Pending',
-                      value: _pendingRequests,
-                      icon: Icons.pending_actions,
-                      color: const Color(0xFFD58A19),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _StatCard(
-                      title: 'Approved',
-                      value: _approvedRequests,
-                      icon: Icons.check_circle_outline,
-                      color: const Color(0xFF27845B),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _StatCard(
-                      title: 'Rejected',
-                      value: _rejectedRequests,
-                      icon: Icons.cancel_outlined,
-                      color: const Color(0xFFB94A48),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 26),
-            const Text(
-              'Management',
-              style: TextStyle(
-                color: navy,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 12),
-            _FeatureTile(
-              icon: Icons.science_outlined,
-              title: 'Lab Requests',
-              subtitle: 'Review, approve, or reject student requests',
-              onTap: _openLabRequests,
-            ),
-            const SizedBox(height: 10),
-            _FeatureTile(
-              icon: Icons.manage_accounts_outlined,
-              title: 'Teacher Accounts',
-              subtitle:
-                  'Create, view, disable, and reactivate teacher accounts',
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const TeacherAccountManagementScreen(),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            _FeatureTile(
-              icon: Icons.location_on_outlined,
-              title: 'Resource Tracking',
-              subtitle: 'Add equipment and update its location or availability',
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const ResourcesScreen(canManage: true),
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            _FeatureTile(
-              icon: Icons.star_outline_rounded,
-              title: 'Course & Instructor Ratings',
-              subtitle: 'Review student ratings and written feedback',
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const HodRatingsScreen()),
-              ),
-            ),
-            const SizedBox(height: 10),
-            _FeatureTile(
-              icon: Icons.insights_outlined,
-              title: 'Engagement Statistics',
-              subtitle: 'View meeting, lab request, and feedback activity',
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const HodEngagementScreen()),
-              ),
-            ),
-            const SizedBox(height: 18),
-            const Text(
-              'Pull down to refresh the dashboard statistics.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.black54, fontSize: 12),
-            ),
-          ],
-        ),
       ),
     );
   }
+
+  bool _isLandscape(BuildContext context) =>
+      MediaQuery.of(context).orientation == Orientation.landscape &&
+      MediaQuery.of(context).size.width > 600;
+
+  Widget _buildNavigationBody() {
+    final pages = <Widget>[
+      _dashboardPage(),
+      const StudentApplicationsScreen(),
+      const TimetableScreen(),
+      const HodEngagementScreen(),
+      _managementPage(),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final landscape = _isLandscape(context);
+        return Row(
+          children: [
+            if (landscape)
+              NavigationRail(
+                selectedIndex: _selectedIndex,
+                onDestinationSelected: (index) =>
+                    setState(() => _selectedIndex = index),
+                labelType: NavigationRailLabelType.none,
+                backgroundColor: Colors.white,
+                leading: Padding(
+                  padding: const EdgeInsets.only(top: 10, bottom: 8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircleAvatar(
+                        radius: 23,
+                        backgroundColor: navy,
+                        child: Image.asset(
+                          'assets/branding/consortium_icon_foreground.png',
+                          width: 32,
+                          height: 32,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      const SizedBox(width: 42, child: Divider()),
+                    ],
+                  ),
+                ),
+                destinations: const [
+                  NavigationRailDestination(
+                    icon: Icon(Icons.dashboard_outlined),
+                    selectedIcon: Icon(Icons.dashboard),
+                    label: Text('Dashboard'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.people_outline),
+                    selectedIcon: Icon(Icons.people),
+                    label: Text('Applications'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.calendar_month_outlined),
+                    selectedIcon: Icon(Icons.calendar_month),
+                    label: Text('Timetable'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.monitor_heart_outlined),
+                    selectedIcon: Icon(Icons.monitor_heart),
+                    label: Text('Activity'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.tune_outlined),
+                    selectedIcon: Icon(Icons.tune),
+                    label: Text('Manage'),
+                  ),
+                ],
+              ),
+            Expanded(
+              child: IndexedStack(index: _selectedIndex, children: pages),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _dashboardPage() => RefreshIndicator(
+    onRefresh: _loadDashboardData,
+    child: ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            color: navy,
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Welcome, ${widget.displayName}',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 23,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              SizedBox(height: 8),
+              Text(
+                'Manage requests and keep track of department activity.',
+                style: TextStyle(
+                  color: Color(0xFFDCE5F3),
+                  height: 1.4,
+                  fontSize: 14,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        const TodaySchedulePreview(),
+        const SizedBox(height: 10),
+        _FeatureTile(
+          icon: Icons.calendar_month_outlined,
+          title: 'View Timetable',
+          subtitle: 'View the full weekly schedule or a specific day',
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const TimetableScreen()),
+          ),
+        ),
+        const SizedBox(height: 24),
+        const Text(
+          'Lab request overview',
+          style: TextStyle(
+            color: navy,
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (_isLoading)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else ...[
+          Row(
+            children: [
+              Expanded(
+                child: _StatCard(
+                  title: 'Total',
+                  value: _totalRequests,
+                  icon: Icons.assignment_outlined,
+                  color: const Color(0xFF315B91),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _StatCard(
+                  title: 'Pending',
+                  value: _pendingRequests,
+                  icon: Icons.pending_actions,
+                  color: const Color(0xFFD58A19),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _StatCard(
+                  title: 'Approved',
+                  value: _approvedRequests,
+                  icon: Icons.check_circle_outline,
+                  color: const Color(0xFF27845B),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _StatCard(
+                  title: 'Rejected',
+                  value: _rejectedRequests,
+                  icon: Icons.cancel_outlined,
+                  color: const Color(0xFFB94A48),
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 26),
+        const Text(
+          'Management',
+          style: TextStyle(
+            color: navy,
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 12),
+        _FeatureTile(
+          icon: Icons.science_outlined,
+          title: 'Lab Requests',
+          subtitle: 'Review, approve, or reject student requests',
+          onTap: _openLabRequests,
+        ),
+        const SizedBox(height: 10),
+        _FeatureTile(
+          icon: Icons.assignment_ind_outlined,
+          title: 'Student Applications',
+          subtitle: 'View all students and review pending applications',
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const StudentApplicationsScreen(),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        _FeatureTile(
+          icon: Icons.calendar_month_outlined,
+          title: 'Import Timetable',
+          subtitle: 'Validate and import a semester timetable from CSV',
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const TimetableImportScreen()),
+          ),
+        ),
+        const SizedBox(height: 10),
+        _FeatureTile(
+          icon: Icons.manage_accounts_outlined,
+          title: 'Teacher Accounts',
+          subtitle: 'Create, view, disable, and reactivate teacher accounts',
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const TeacherAccountManagementScreen(),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        _FeatureTile(
+          icon: Icons.menu_book_outlined,
+          title: 'Courses',
+          subtitle: 'Create courses and assign them to teachers',
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const CourseManagementScreen()),
+          ).then((_) => setState(() {})),
+        ),
+        const SizedBox(height: 10),
+        _FeatureTile(
+          icon: Icons.location_on_outlined,
+          title: 'Resource Tracking',
+          subtitle: 'Add equipment and update its location or availability',
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const ResourcesScreen(canManage: true),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        _FeatureTile(
+          icon: Icons.star_outline_rounded,
+          title: 'Course & Instructor Ratings',
+          subtitle: 'Review student ratings and written feedback',
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const HodRatingsScreen()),
+          ),
+        ),
+        const SizedBox(height: 10),
+        _FeatureTile(
+          icon: Icons.insights_outlined,
+          title: 'Engagement Statistics',
+          subtitle: 'View meeting, lab request, and feedback activity',
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const HodEngagementScreen()),
+          ),
+        ),
+        const SizedBox(height: 18),
+        const Text(
+          'Pull down to refresh the dashboard statistics.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.black54, fontSize: 12),
+        ),
+      ],
+    ),
+  );
+
+  Widget _managementPage() => ListView(
+    padding: const EdgeInsets.all(20),
+    children: [
+      const Text(
+        'Department management',
+        style: TextStyle(
+          color: navy,
+          fontSize: 22,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      const SizedBox(height: 8),
+      _FeatureTile(
+        icon: Icons.assignment_outlined,
+        title: 'Lab Requests',
+        subtitle: 'Review and monitor lab bookings',
+        onTap: _openLabRequests,
+      ),
+      const SizedBox(height: 10),
+      _FeatureTile(
+        icon: Icons.manage_accounts_outlined,
+        title: 'Teacher Accounts',
+        subtitle: 'Create, disable and reactivate teachers',
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const TeacherAccountManagementScreen(),
+          ),
+        ),
+      ),
+      const SizedBox(height: 10),
+      _FeatureTile(
+        icon: Icons.menu_book_outlined,
+        title: 'Courses',
+        subtitle: 'Create courses and assign teachers',
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const CourseManagementScreen()),
+        ),
+      ),
+      const SizedBox(height: 10),
+      _FeatureTile(
+        icon: Icons.upload_file_outlined,
+        title: 'Import Timetable',
+        subtitle: 'Publish a semester timetable from CSV',
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const TimetableImportScreen()),
+        ),
+      ),
+      const SizedBox(height: 10),
+      _FeatureTile(
+        icon: Icons.location_on_outlined,
+        title: 'Resources',
+        subtitle: 'Manage department equipment',
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const ResourcesScreen(canManage: true),
+          ),
+        ),
+      ),
+      const SizedBox(height: 10),
+      _FeatureTile(
+        icon: Icons.star_outline,
+        title: 'Ratings',
+        subtitle: 'Review student feedback',
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const HodRatingsScreen()),
+        ),
+      ),
+      const SizedBox(height: 10),
+      _FeatureTile(
+        icon: Icons.history,
+        title: 'Meeting history',
+        subtitle: 'Search pending, rejected and completed meetings',
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const MeetingHistoryScreen()),
+        ),
+      ),
+    ],
+  );
 }
 
 class _StatCard extends StatelessWidget {
