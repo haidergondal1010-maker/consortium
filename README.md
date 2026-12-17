@@ -1,11 +1,12 @@
 # Consortium
 
-**Consortium** is a Flutter-based university resource and operations platform for students, teachers, and the Head of Department (HOD). It uses Firebase Authentication and Cloud Firestore with role-based access rules.
+Consortium is a Flutter application for university resource and operations management. It provides separate workflows for students, teachers, and the Head of Department (HOD), backed by Firebase Authentication and Cloud Firestore.
 
 ## Requirements
 
-- Flutter 3.47.0 or later (the project was prepared for a Dart 3.14-compatible toolchain)
-- Firebase project `consortium-4e3c6` with Email/Password Authentication and Cloud Firestore enabled
+- Flutter SDK compatible with the Dart constraint in `pubspec.yaml`.
+- Firebase project configured in `lib/core/config/firebase_options.dart` and `.firebaserc`.
+- Firebase Email/Password Authentication and Cloud Firestore enabled.
 
 ## Run locally
 
@@ -17,27 +18,29 @@ flutter test
 flutter run
 ```
 
-## Main workflows
+## Main capabilities
 
-- **Students:** registration and HOD approval, session/semester-matched timetable, lab requests, teacher meeting requests, feedback only for assigned semester courses, shared resources, meeting history, account settings and class reminders.
-- **Teachers:** assigned timetable with session/subject filters, meeting requests, availability windows, feedback, resources, meeting history, account settings and class reminders.
-- **HOD:** five primary navigation sections (Dashboard, Applications, Timetable, Activity, Manage), student application editing/approval, teacher account management, course assignments, CSV timetable import, teacher/session/subject schedule filters, detailed activity monitoring, meeting history, resources and ratings.
-- **Meetings:** students only see 60-minute slots inside a teacher's published availability window, excluding timetable class conflicts and reserved meetings. Meeting reasons are required and the service validates the selected slot again before saving.
-- **Student feedback:** the form is built from the student's actual timetable; Firestore rules also check the exact semester/course/teacher/session assignment.
-- **Account security:** students and teachers cannot edit their own names. The HOD manages names; students and teachers can change their passwords in Settings.
-- **Navigation:** student/HOD tabs are preserved with an `IndexedStack`; landscape layouts use an icon-only left navigation rail. Android system Back on a root dashboard moves the task to the background.
+- **Students:** registration and HOD approval, semester/session timetable, lab and teacher meeting requests, course feedback, shared resources, meeting history, profile settings, and local class reminders.
+- **Teachers:** assigned timetable, meeting requests, availability, feedback, shared resources, meeting history, profile settings, and local class reminders.
+- **HOD:** student application review, teacher accounts, courses and teacher assignments, timetable CSV import, activity monitoring, resources, ratings, and request management.
 
-## Class reminders
+## Project structure
 
-Class reminders are local scheduled notifications. Student and teacher users can enable/disable them and select 5, 10, 15, 20, 25 or 30 minutes before class in Settings. Android restores scheduled notifications after device reboot. On Android, force-stopping the app through system App Info may suppress scheduled alarms until the app is opened again; ordinary app closure/swiping it away is different from force-stop. If a timetable is changed while the user's app is not running, the device refreshes reminders the next time the user opens/resumes the app. Notification and alarm permissions remain controlled by the device OS. These are not remote Firebase Cloud Messaging pushes.
+Application code is organized by feature under `lib/features/`. New workflows use Clean Architecture layers (`presentation`, `domain`, and `data`); `lib/core/` contains application composition, platform configuration, theme, and shared widgets. The timetable and current-user profile flows are migrated to repository contracts and use cases. See [Architecture](docs/ARCHITECTURE.md).
 
-## Firebase setup
+Material widgets use the standalone `material_ui` package (`package:material_ui/material_ui.dart`).
 
-See [FIREBASE_SETUP.md](FIREBASE_SETUP.md), [SPARK_PLAN_SETUP.md](SPARK_PLAN_SETUP.md), [FEATURES_SETUP.md](FEATURES_SETUP.md), and [FINAL_IMPLEMENTATION_GUIDE.md](FINAL_IMPLEMENTATION_GUIDE.md). Deploy the included rules and indexes to the existing project before testing:
+## Firebase
+
+Firebase project setup, account bootstrap, Firestore deployment, Spark-plan constraints, and verification steps are documented in [Firebase setup](docs/FIREBASE_SETUP.md). The Firestore collection layout is documented in [Firestore data model](docs/FIRESTORE_SCHEMA.md).
+
+The active Firebase project alias is stored in `.firebaserc`. Review the target project before deploying rules or indexes.
 
 ```powershell
 firebase.cmd use
 firebase.cmd deploy --only firestore:rules,firestore:indexes
 ```
 
-Confirm that the active Firebase project is `consortium-4e3c6`. The existing Firebase client configuration is retained; do not run `flutterfire configure` unless intentionally switching projects.
+## Class reminders
+
+Class reminders are scheduled locally on the device. They are not Firebase Cloud Messaging push notifications. Android may suppress scheduled alarms after the app is force-stopped through system settings; reopening the app allows the reminder schedule to be synchronized again.

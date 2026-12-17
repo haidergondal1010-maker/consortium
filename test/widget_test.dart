@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
-import 'package:consortium/main.dart';
+import 'package:consortium/core/app/consortium_app.dart';
 
 void main() {
   testWidgets('Consortium displays the sign-in screen', (tester) async {

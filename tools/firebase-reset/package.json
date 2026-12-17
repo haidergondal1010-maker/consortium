@@ -1,0 +1,13 @@
+{
+  "name": "consortium-firebase-reset",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Safe dry-run-first Firebase reset utility for Consortium",
+  "scripts": {
+    "reset:preview": "node reset.js",
+    "reset:execute": "node reset.js --execute"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}
